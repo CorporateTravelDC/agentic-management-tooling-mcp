@@ -163,6 +163,17 @@ no PII surfaces in output.
 
 ---
 
+## Second brain
+
+`second_brain/` is a small, vendor-neutral reference for a governed "second brain": a
+plain-Markdown vault (PARA-style folders, works with Obsidian on a Nextcloud-synced folder),
+create-only attributed notes with a hash ledger, a seven-facet ontology, a read-only graph
+builder, an idempotent entity link pass, and a deterministic nightly reconcile with optional
+model summaries. Standard library only, not wired into the MCP server.
+See [second_brain/README.md](second_brain/README.md).
+
+---
+
 ## Installation
 
 ```bash

@@ -1,0 +1,76 @@
+{
+  "version": "1.0.0",
+  "description": "Example ontology for a personal second brain. Every note is described along the same seven facets. Copy this file, then rename or extend the values to fit your own vault. Facet values go in each note's front matter (for example `domain: writing`); derivation and linkage are edges between notes rather than front matter values.",
+  "facets": {
+    "domain": {
+      "definition": "What the note is about: the area of life or work it belongs to.",
+      "where": "front matter `domain:` (one value or a list)",
+      "values": {
+        "writing": "Drafts, ideas and research for things you write.",
+        "health": "Appointments, routines, symptoms worth tracking.",
+        "finance": "Budgets, bills, receipts and plans.",
+        "projects": "Anything with a goal and an end date.",
+        "learning": "Courses, books, methods and what you took from them.",
+        "home": "The house, the car, errands and repairs."
+      }
+    },
+    "genre": {
+      "definition": "What kind of note it is, regardless of topic.",
+      "where": "front matter `genre:`",
+      "values": {
+        "daily": "A dated log for one day.",
+        "note": "An ordinary note written by hand.",
+        "synthesis": "A roll-up or summary that draws on other notes.",
+        "meeting": "Notes from a conversation or meeting.",
+        "raw-capture": "Unedited input: a quick jot, a transcript, a recorder export."
+      }
+    },
+    "lifecycle": {
+      "definition": "Where the note sits in triage.",
+      "where": "front matter `lifecycle:`",
+      "values": {
+        "inbox": "Just arrived, not looked at yet.",
+        "triaged": "Looked at and tagged, not yet filed.",
+        "filed": "Moved to its home folder.",
+        "synthesised": "Already rolled into a synthesis note.",
+        "archived": "Kept for the record, no longer active."
+      }
+    },
+    "provenance": {
+      "definition": "Who or what wrote the note, and whether a human reviewed it.",
+      "where": "front matter `provenance:` (plus `author` and `author_kind`)",
+      "values": {
+        "human": "Written by a person.",
+        "agent": "Written by an AI agent or an automated job.",
+        "imported": "Brought in from another tool or export.",
+        "reviewed": "Machine-written, then checked by a person.",
+        "unreviewed": "Machine-written and not yet checked."
+      }
+    },
+    "entity": {
+      "definition": "The named things the note covers: people, organisations, places, projects and topics.",
+      "where": "front matter `entity:` (a list) and mentions found in the text",
+      "values_source": "Populated from the lexicon (see lexicon.example.json), not listed here. The link pass and the graph builder read the same lexicon.",
+      "subtypes": ["person", "org", "place", "project", "topic"]
+    },
+    "derivation": {
+      "definition": "Which earlier note or decision a claim came from, stated by the author.",
+      "where": "a `## Provenance` section in the note body, naming earlier notes as [[wikilinks]]",
+      "relation_kinds": {
+        "derived_from": "This note builds on the named note.",
+        "corrects": "This note corrects the named note (the old note is left as it was).",
+        "summarises": "This note is a synthesis of the named notes."
+      }
+    },
+    "linkage": {
+      "definition": "Connections worked out by the tools on their own, not stated by an author.",
+      "where": "computed by graph.py; never written into notes",
+      "relation_kinds": {
+        "links_to": "An ordinary [[wikilink]] in the body.",
+        "mentions": "The note mentions a lexicon entity by name or alias.",
+        "co_mentioned": "Two entities appear in the same note.",
+        "precedes": "One daily note comes right before another."
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "description": "Example lexicon: the short, curated list of entities the vault tracks. Every value here is synthetic. Replace them with your own; keep the list short and add a name only once it keeps coming up.",
+  "entities": [
+    {"name": "Placeholder Person One", "subtype": "person", "aliases": ["Person One"], "description": "A synthetic stand-in for a colleague."},
+    {"name": "Placeholder Person Two", "subtype": "person", "aliases": ["Person Two"], "description": "A synthetic stand-in for a family member."},
+    {"name": "Sample Studio", "subtype": "org", "aliases": [], "description": "A synthetic organisation."},
+    {"name": "Example Library Club", "subtype": "org", "aliases": [], "description": "A synthetic club."},
+    {"name": "Example Town", "subtype": "place", "aliases": [], "description": "A synthetic place."},
+    {"name": "Example Project Alpha", "subtype": "project", "aliases": ["Project Alpha"], "description": "A synthetic project."},
+    {"name": "Example Project Beta", "subtype": "project", "aliases": ["Project Beta"], "description": "A second synthetic project."},
+    {"name": "Sample Topic Gardening", "subtype": "topic", "aliases": ["Sample Gardening"], "description": "A synthetic topic."}
+  ]
+}

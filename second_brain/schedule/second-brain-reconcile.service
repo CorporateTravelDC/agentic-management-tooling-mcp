@@ -1,0 +1,17 @@
+# Example user unit: runs one reconcile pass over your vault.
+# Install:  cp second-brain-reconcile.{service,timer} ~/.config/systemd/user/
+#           systemctl --user daemon-reload
+#           systemctl --user enable --now second-brain-reconcile.timer
+# Edit the two paths below first: where this repository lives, and your vault folder.
+[Unit]
+Description=Second brain reconcile pass (one dated roll-up note)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/src/agentic-management-tooling-mcp
+Environment=SECOND_BRAIN_STATE=%h/.local/state/second-brain
+ExecStart=/usr/bin/env python3 -m second_brain.reconcile --vault %h/Notes/vault
+# With a model summary (any command that reads stdin and prints text):
+# ExecStart=/usr/bin/env python3 -m second_brain.reconcile --vault %h/Notes/vault --summarize-cmd "%h/bin/summarize"
+Nice=19
+IOSchedulingClass=idle

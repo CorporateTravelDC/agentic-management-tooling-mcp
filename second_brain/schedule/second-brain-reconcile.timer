@@ -1,0 +1,16 @@
+# Runs the reconcile pass every evening at 21:30 local time.
+# Pick other times by changing OnCalendar, for example:
+#   OnCalendar=*-*-* 06:45:00              every morning
+#   OnCalendar=Mon..Fri *-*-* 18:00:00     weekday evenings
+#   OnCalendar=*-*-* 07,12,21:00:00        three times a day
+# Check a value with:  systemd-analyze calendar "*-*-* 21:30:00"
+[Unit]
+Description=Nightly second brain reconcile
+
+[Timer]
+OnCalendar=*-*-* 21:30:00
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

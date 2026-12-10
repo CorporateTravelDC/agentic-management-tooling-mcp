@@ -8,6 +8,11 @@ mistimed mutation has real consequences. The rest followed.
 
 No private infrastructure required. No proprietary API keys for most tools. Drop in and run.
 
+**New: [Second brain](#second-brain).** A governed, vendor-neutral second brain for any agent: a plain-Markdown
+vault you can open in Obsidian over Nextcloud, create-only notes, a knowledge graph with a seven-facet ontology, and a
+reconcile pass you can schedule. Start with the [walk-through](second_brain/EXPLAINER.md) or the
+[folder README](second_brain/README.md).
+
 > ALL Public commits are GPG signed, using Key: ABD3976FCC006E0F3FE559177286B3118BA4EFB2    Public key included in this repo.
 
 ---
@@ -52,6 +57,11 @@ intelligence/     Structured analysis from export files and derived data.
 gig_mobility/     Gig-platform export normalization and analysis.
                   Uber, Lyft, DoorDash, Grubhub and generic CSV/JSON exports.
                   Geographic primitives via Maidenhead grid.
+
+second_brain/     Governed second brain: Markdown vault (Obsidian + Nextcloud),
+                  create-only attributed notes, seven-facet ontology, graph builder,
+                  entity link pass, scheduled reconcile, SR-1/SR-2 run rules.
+                  Standard library only; runs on its own, outside the MCP server.
 ```
 
 ---
@@ -165,12 +175,33 @@ no PII surfaces in output.
 
 ## Second brain
 
-`second_brain/` is a small, vendor-neutral reference for a governed "second brain": a
-plain-Markdown vault (PARA-style folders, works with Obsidian on a Nextcloud-synced folder),
-create-only attributed notes with a hash ledger, a seven-facet ontology, a read-only graph
-builder, an idempotent entity link pass, and a deterministic nightly reconcile with optional
-model summaries. Standard library only, not wired into the MCP server.
-See [second_brain/README.md](second_brain/README.md).
+`second_brain/` is a small, vendor-neutral reference for a governed "second brain": somewhere
+for your agents (and you) to keep what they learn, with a name, a record and a limit on every part.
+It is standard library only and runs on its own; it is not wired into the MCP server.
+
+New here? Read the walk-through first: [second_brain/EXPLAINER.md](second_brain/EXPLAINER.md).
+
+| File | What it does |
+|---|---|
+| [`run_rules.py`](second_brain/run_rules.py) | SR-1: one log row per run, even on a crash. SR-2: skip the model when the inputs haven't changed. |
+| [`remember.py`](second_brain/remember.py) | Create-only, attributed notes into the inbox; never overwrites; SHA-256 ledger. |
+| [`graph.py`](second_brain/graph.py) | Read-only graph builder: wikilinks, facets, `## Provenance` derivations, entity mentions. Writes `graph.json` and a browser page. |
+| [`link_pass.py`](second_brain/link_pass.py) | Entity hub notes and a marked link footer; dry run by default, idempotent. |
+| [`reconcile.py`](second_brain/reconcile.py) | The scheduler pass: due and overdue tasks, new inbox notes, missing provenance, rolled into a new dated note. Optional model summary. |
+| [`ontology.example.json`](second_brain/ontology.example.json), [`lexicon.example.json`](second_brain/lexicon.example.json) | Seven facets and a starter entity list to copy and edit. |
+| [`schedule/`](second_brain/schedule/) | Example user timer (pick your own time) and a cron line. |
+| [`nextcloud/`](second_brain/nextcloud/) | Example Nextcloud container, Obsidian on the synced folder, dated backups as a journal. |
+| [`skills/`](second_brain/skills/) | `second-brain-remember` and `second-brain-reconcile` agent skills. |
+
+Quick start:
+
+```bash
+python -m second_brain.remember --vault ~/Vault --author me --kind human "First note"
+python -m second_brain.graph --vault ~/Vault --out ~/vault-graph
+python -m second_brain.reconcile --vault ~/Vault
+```
+
+Full details: [second_brain/README.md](second_brain/README.md).
 
 ---
 

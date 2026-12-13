@@ -16,30 +16,28 @@ Tiers tried in order, first non-empty result wins:
      FLIGHTAWARE_API_KEY; returns a clear error dict if unset rather than
      silently returning nothing)
 
-This mirrors the layered resolver built into the corporatetraveldc dispatch
-platform (which additionally has a SWIM/flight-events tier ahead of these
-two, backed by that platform's own FAA SWIM ingest -- not available here
-since this package has no SWIM subscription of its own). Use
-dispatch_get_fids_arrivals (a separate MCP, corporatetravel-dispatch) when
-you specifically want the SWIM-primary version for DCA/IAD/BWI; use this
-tool for a general-purpose lookup at any airport, or when the dispatch
-platform isn't reachable.
+This generalizes a layered resolver from a production dispatch deployment,
+which additionally has a flight-events tier ahead of these two backed by its
+own FAA SWIM ingest -- not available here, since this package has no SWIM
+subscription of its own. Use this tool for a general-purpose lookup at any
+airport.
 
-2026-08-16: previously had DCA/IAD (MWAA-operated DC hubs) hardcoded as the
-only possible free tier -- genuinely portable already via the AeroAPI tier,
-but the free-tier optimization itself only ever benefited a DC deployment.
-Moved to env-var config so ANY deployment gets the same free-tier benefit
-for their own local airport(s), not just this one. Example, for a
-deployment near two airports with public arrivals JSON endpoints:
+2026-08-16: previously had one deployment's two home airports hardcoded as
+the only possible free tier -- genuinely portable already via the AeroAPI
+tier, but the free-tier optimization itself only ever benefited that
+deployment. Moved to env-var config so ANY deployment gets the same free-tier
+benefit for their own local airport(s). Example, for a deployment near an
+airport with a public arrivals JSON endpoint:
 
-  LOCAL_AIRPORT_WEBSITE_FIDS='{"ORD":{"url":"https://example.com/fids.json","referer":"https://example.com/"}}'
+  LOCAL_AIRPORT_WEBSITE_FIDS='{"ORD":{"url":"https://example.com/fids.json","referer":"https://example.com/","icao":"KORD"}}'
 
-Response shape assumed for any configured source: {"arrivals": [{"IATA":
-str, "flightnumber": str, "dep_airport_code": str, "status": str,
-"publishedTime": "YYYY-MM-DD HH:MM:SS", "mod_gate"/"gate": str,
-"arr_terminal": str}, ...]} -- the exact MWAA JSON shape. A different
-website's JSON shape would need a small adapter, not supported generically
-here (that's the honest limit of "free tier," not a bug).
+The optional "icao" key maps a non-K-prefixed ICAO code to the IATA key (US
+airports default to K + IATA). Response shape assumed for any configured
+source: {"arrivals": [{"IATA": str, "flightnumber": str, "dep_airport_code":
+str, "status": str, "publishedTime": "YYYY-MM-DD HH:MM:SS", "mod_gate"/"gate":
+str, "arr_terminal": str}, ...]} -- the common airport-website FIDS JSON
+shape. A different website's JSON shape would need a small adapter, not
+supported generically here (that's the honest limit of "free tier," not a bug).
 """
 
 import json
@@ -68,13 +66,18 @@ def _load_local_airport_fids() -> dict:
         return {}
 
 
-_MWAA_AIRPORTS = _load_local_airport_fids()
-_MWAA_UA = "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36"
-_MWAA_COOKIE = "flight-info=1"
-_MWAA_FORWARD_STATUSES = {"Scheduled", "InAir", "Delayed"}
+_LOCAL_AIRPORTS = _load_local_airport_fids()
+_LOCAL_UA = "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36"
+_LOCAL_COOKIE = "flight-info=1"
+_LOCAL_FORWARD_STATUSES = {"Scheduled", "InAir", "Delayed"}
 
-# ICAO <-> IATA aliasing for the airport-code param -- accept either.
-_ICAO_TO_IATA_HINT = {"KDCA": "DCA", "KIAD": "IAD", "KBWI": "BWI"}
+# ICAO <-> IATA aliasing for the airport-code param -- accept either. Built
+# from the configured local airports (their optional "icao" key); otherwise
+# the K-prefix convention below applies. Nothing deployment-specific here.
+_ICAO_TO_IATA_HINT = {
+    str(cfg.get("icao", f"K{iata}")).upper(): iata.upper()
+    for iata, cfg in _LOCAL_AIRPORTS.items() if isinstance(cfg, dict)
+}
 
 _AEROAPI_FORWARD_STATUS_HINTS = ("scheduled", "en route", "en-route", "airborne")
 
@@ -96,15 +99,15 @@ def _normalize_airport(airport: str) -> tuple[str, str]:
     return icao, iata
 
 
-def _mwaa_lookup(iata: str, carriers: set[str] | None, within_minutes: int) -> list[dict]:
-    cfg = _MWAA_AIRPORTS.get(iata)
+def _local_website_lookup(iata: str, carriers: set[str] | None, within_minutes: int) -> list[dict]:
+    cfg = _LOCAL_AIRPORTS.get(iata)
     if not cfg:
         return []
     headers = {
-        "User-Agent": _MWAA_UA,
+        "User-Agent": _LOCAL_UA,
         "Accept": "application/json",
         "Referer": cfg["referer"],
-        "Cookie": _MWAA_COOKIE,
+        "Cookie": _LOCAL_COOKIE,
     }
     try:
         with httpx.Client(timeout=15.0) as client:
@@ -122,7 +125,7 @@ def _mwaa_lookup(iata: str, carriers: set[str] | None, within_minutes: int) -> l
         if carriers and carrier not in carriers:
             continue
         status = f.get("status")
-        if status not in _MWAA_FORWARD_STATUSES:
+        if status not in _LOCAL_FORWARD_STATUSES:
             continue
         pub = f.get("publishedTime")
         if not pub:
@@ -217,10 +220,10 @@ def get_airport_arrivals(
     nothing).
 
     Args:
-        airport: ICAO (4-letter, e.g. 'KDCA') or IATA (3-letter, e.g. 'DCA')
-                 airport code. Not limited to DC-area airports -- any
-                 airport AeroAPI covers works, DCA/IAD just get an extra
-                 free tier ahead of it.
+        airport: ICAO (4-letter, e.g. 'KORD') or IATA (3-letter, e.g. 'ORD')
+                 airport code. Any airport AeroAPI covers works; airports
+                 configured in LOCAL_AIRPORT_WEBSITE_FIDS get a free tier
+                 ahead of it.
         carriers: Optional list of IATA carrier codes to filter by, e.g.
                   ['AA', 'UA']. Omit for all carriers.
         within_minutes: Forward-looking window in minutes (default 90).
@@ -237,12 +240,12 @@ def get_airport_arrivals(
     icao, iata = _normalize_airport(airport)
     carrier_set = {c.strip().upper() for c in carriers} if carriers else None
 
-    mwaa_results = _mwaa_lookup(iata, carrier_set, within_minutes)
-    if mwaa_results:
+    local_results = _local_website_lookup(iata, carrier_set, within_minutes)
+    if local_results:
         return {
             "airport": iata,
             "source_used": "local_website",
-            "results": mwaa_results,
+            "results": local_results,
             "note": None,
         }
 

@@ -43,7 +43,8 @@ on top of those primitives.
 
 ```
 agentic/          Safety rails, mutation guards, API budget controls, session state,
-                  async polling, entity watchlists, go/no-go scoring, health monitoring.
+                  async polling, entity watchlists, go/no-go scoring, health monitoring,
+                  adversarial doc refresh, adversarial pen-test review, assurance sweeps.
                   Vendor-agnostic -- works with any LLM provider and any MCP client.
 
 tools/            Operational data tools backed by public APIs with no keys required.
@@ -66,9 +67,125 @@ second_brain/     Governed second brain: Markdown vault (Obsidian + Nextcloud),
 
 ---
 
-## Tools (54 total: 51 always-on + 3 LinkedIn, live as of 2026-07-27)
+## Link capacity: measured transfer caps (`agentic/link_capacity.py`)
 
-### agentic/ -- 17 tools
+Agents move bulk data: backups to cloud storage, dataset and model pulls, sync jobs. On a link that
+also carries live traffic, the transfer cap is a guardrail, and it is usually a guess. This replaces the
+guess with a measurement taken on the live link, against the traffic you care about.
+
+- **Ramp (upload or download).** Runs your transfer in timed phases at rising caps (default 1, 2, 4, 6, 8,
+  12 MB/s; 8 to 96 Mbit/s). Every sample reads the interface byte counter and your health probes: TCP
+  connect latency to a host, and/or any command (exit 0 = healthy, optional number on its last line such
+  as a feed age). It stops raising the cap the moment a probe fails or the link stops delivering the cap,
+  then finishes the job at the last healthy cap. Every phase goes to a private JSONL ledger (0600).
+- **Assessment.** Reads the ledger and recommends a cap per direction (80% of the lowest safe cap measured,
+  in MB/s and Mbit/s), and flags what the network is doing: latency inflation under load (shape below that
+  point with fq_codel/cake), burst-then-police (a provider token-bucket; the sustainable rate is the tail),
+  high variability or time-of-day variance (shared / multi-tenant segment; schedule bulk work by window
+  instead of raising caps), and link-bound (the link, not the cap, is the limit).
+- **Safety.** `link_ramp_run` generates real traffic, so it is gated like `mutation_gate`: without
+  `confirmed=True` it returns the plan only, and it refuses to run without at least one health probe (a ramp
+  without a health signal finds the link limit, not the safe limit). `link_assessment` is read-only.
+
+```
+python -m agentic.link_capacity up   --iface eth0 --command "rclone sync SRC remote:dst --bwlimit {cap}M" \
+                                     --latency-host api.example.com:443 --latency-max-ms 150
+python -m agentic.link_capacity down --iface eth0 --command "curl -s --limit-rate {cap}M -o /dev/null URL" \
+                                     --probe-command "./feed-age-seconds.sh" --probe-max 90
+python -m agentic.link_capacity assess
+```
+
+One run measures one time of day. Run it in the windows your jobs actually use and let the ledger build.
+Generalized from a production edge deployment that measured the safe upload cap for an encrypted backup
+seed over the same link as its live data feeds. Tests: `tests/test_link_capacity.py` (simulated link).
+
+---
+
+
+## Adversarial assurance: docs are claims, the system is the truth
+
+Three modules and six prompts that generalize an adversarial review method from a production
+deployment (the method, not the deployment: nothing here names a host, a port or a product).
+Every function is pure over the text and dicts you provide, errors come back as `{"error": ...}`,
+anything that writes or probes returns a plan unless `confirmed=True`, and every run goes to a
+private JSONL ledger (0600) under `AGENTIC_MCP_STATE_DIR`.
+
+**Adversarial documentation refresh** (`agentic/doc_refresh_audit.py`). The live system and the code
+are the only source of truth; every existing document is an unverified claim.
+
+- **Preflight.** Records the committed revision and the time, and runs the "committed is not running"
+  hook: a `running_commit` fact is compared with HEAD.
+- **Truth set, blind.** Your fact gatherers (injected callables, or pre-gathered `{gatherer: {key: value}}`)
+  build the truth set from the system alone; they are never shown a document. Conflicting gatherers are
+  surfaced, not merged. Blind agents must not open prior audit artefacts: file names containing
+  `AUDIT`, `REVIEW`, `DRIFT`, `LIVE_STATE`, `PENTEST`, `FINDINGS`, `PARITY`, `CHANGES-` (a parameter).
+- **Claims.** `doc_claims_extract` turns each document into statements asserting current state, with the
+  subjects they name (counts, ports, versions, intervals, paths, env vars, dates). Struck-through text is
+  not a claim; fenced code is not a claim. Claim regexes come from a profile (`generic` shipped).
+- **Verify.** `doc_claims_verify` labels each claim `HOLDS` / `CORRECTED` / `UNVERIFIED` /
+  `NEEDS-OPERATOR-DECISION` (policy statements, stale dated statements, conflicting or ambiguous facts).
+- **Rewrite plan.** `doc_rewrite_plan` strikes a wrong line through and appends a dated correction; it
+  marks unverified lines instead of guessing. Read-only until `confirmed=True`.
+- **Refute.** `doc_refute_round` applies a blind refuter's verdicts; evidence from an excluded file is
+  discarded; the loop ends after two dry rounds in a row.
+- **Supervisory.** `doc_supervisory_labels` re-derives independently: `CONFIRMED-BY-INDEPENDENT-RECHECK` /
+  `COULD-NOT-REPRODUCE` / `NEEDS-HUMAN-REVIEW` / `RESOLVED-SINCE-REPORT`.
+- **Cross-doc.** `doc_crossdoc_contradictions` finds the same subject stated with different values in
+  different documents.
+- **Hand-off.** `doc_defence_sheet`: every count with the command that produced it; `published` is always
+  false. Nothing in the module publishes.
+
+**Adversarial pen test** (`agentic/adversarial_review.py`). A read-mostly, bounded review whose
+boundaries are enforced in code: at most N requests per endpoint (default 2), zero retries, zero fuzzing,
+write probes only with a malformed body or an all-zero id, so nothing is ever written.
+
+- **Re-validate first.** `prior_findings_revalidate`: every `RESOLVED` label is wrong until the current scan
+  disproves it (`STILL-RESOLVED` / `REOPENED` / `NEW-FINDING` / `STILL-OPEN` / `NEEDS-HUMAN-REVIEW`).
+- **Discovery by lens.** `code_risk_scan` (shell=True, subprocess from format strings, eval/exec, unsafe
+  deserialisation, path traversal from request data, mutating routes without a gate, hard-coded secret
+  shapes, bare `except: pass`, curl|sh, TLS verify off) and `attack_surface_map` (routes with or without an
+  auth hint, env vars read, outbound hosts, ports, subprocess sites), grouped by lens: auth/tiers, secrets
+  handling, agent authority, supply chain, network edge, data isolation, operations. Rule profiles with a
+  `generic` fallback; suppressions are listed, not dropped.
+- **Severity by reachability.** An ordered tier list (internet, authenticated, internal-network, local-host,
+  build-time by default); a finding steps down one level per tier. Test code is build-time by default.
+- **Secrets as shapes.** A secret finding is a type, a location and a redacted shape (`AKIA****************
+  (len 20, alnum)`); the value never appears in any output, ledger or report.
+- **Probe plan.** `pentest_probe_plan` is a plan until `confirmed=True` AND the target host is allowlisted;
+  it obeys the budget and never retries. A 2xx to a probe that should have been refused is a finding.
+- **Confirmation, supervisory, diff, report.** `review_confirm` (fresh agents; self-confirmation is not
+  accepted), `review_supervisory_labels` (fed only the previous report), `review_findings_diff` (against the
+  ledger) and `review_report` with an investor-grade section: each claim with its proof and its caveat, and
+  a "what not to claim" list.
+
+**Assurance sweeps** (`agentic/assurance_sweep.py`). The four orderings of the two procedures as one gated,
+resumable sweep: `pentest_first` (pentest -> docs -> supervisory), `docs_first` (docs -> pentest -> attack
+the docs -> supervisory), `docs_first_revalidated` (docs -> pentest -> docs -> pentest re-validation ->
+supervisory) and `pentest_first_revalidated` (pentest -> docs -> pentest re-validation -> docs ->
+supervisory). Each stage receives only the previous stage's verified output; the sweep stops at every
+checkpoint unless `auto_approve_checkpoints=True`; re-validation stages refuse to run until
+`rollout_confirmed=True`; the supervisory pass is mandatory and last. `assurance_sweep_report` scores the
+run with `readiness_score` (GO / MARGINAL / NO-GO). Ledger: `assurance-findings.jsonl` (0600).
+
+```
+python -m agentic.doc_refresh_audit claims docs/*.md            # claim counts, with the command
+python -m agentic.doc_refresh_audit verify facts.json docs/*.md # labels per document
+python -m agentic.adversarial_review scan .                     # findings by severity and lens
+python -m agentic.assurance_sweep plan docs_first               # the stages and their gates
+```
+
+Tests: `tests/test_doc_refresh_audit.py`, `tests/test_adversarial_review.py`, `tests/test_assurance_sweep.py`
+(synthetic mini-repos with planted drift, planted obviously fake secrets and planted shell injection).
+
+---
+
+## Tools (68 registered: 65 always-on + 3 LinkedIn; 8 more declared behind unimplemented intelligence modules; the 2 link-capacity tools and the 20 adversarial-assurance tools are new)
+
+The count is taken from the server's tool registry, not from this file (the previous
+"54 total" here did not match the registry: a doc-drift finding of exactly the kind the
+adversarial doc refresh above is for).
+
+### agentic/ -- 41 tools
 
 The core of this repo. These are the primitives that make the rest safe to run
 in an agentic context.
@@ -87,10 +204,30 @@ in an agentic context.
 | `session_snapshot_age` | Returns snapshot age in seconds. |
 | `http_health_check` | GETs any URL, returns health/latency/status. |
 | `feed_freshness_audit` | Reports stale vs fresh for a list of data feeds with configurable thresholds. |
+| `stack_health_status` | Whole-stack health in one call from `{name: url}` services plus an optional status record; defaults from `AGENTIC_MCP_STACK_HEALTH` (JSON), nothing deployment-specific built in. |
 | `trigger_poll` | Polls async job status until success, failure, or timeout. |
 | `idempotency_check` | Prevents double-fire on non-idempotent operations via TTL-keyed state. |
 | `watchlist_add` / `watchlist_remove` / `watchlist_get` / `watchlist_check` | Named entity lists (flights, clients, reservation codes, etc.). |
 | `readiness_score` | Multi-factor go/no-go scoring. Generalizes CPS-style checks to any domain. |
+| `doc_claims_extract` | Statements asserting current state in a document, with their subjects; struck-through text and fenced code are not claims. |
+| `doc_truthset_build` | Preflight (commit, time, committed-vs-running) plus the truth set from the system only; blind to every document. |
+| `doc_claims_verify` | `HOLDS` / `CORRECTED` / `UNVERIFIED` / `NEEDS-OPERATOR-DECISION` per claim. |
+| `doc_rewrite_plan` | Strike-through plus dated correction; read-only plan until `confirmed=True`. |
+| `doc_refute_round` | Applies a blind refuter's verdicts; excluded-source evidence discarded; done after two dry rounds. |
+| `doc_supervisory_labels` | `CONFIRMED-BY-INDEPENDENT-RECHECK` / `COULD-NOT-REPRODUCE` / `NEEDS-HUMAN-REVIEW` / `RESOLVED-SINCE-REPORT`. |
+| `doc_crossdoc_contradictions` | The same subject with different values across documents. |
+| `doc_defence_sheet` | The hand-off: counts with their commands, open items, preflight; never publishes. |
+| `code_risk_scan` | Static risk scan by rule profile; secrets as type + location + redacted shape; severity by reachability. |
+| `attack_surface_map` | Routes (auth hint or not), env vars, outbound hosts, ports, subprocess sites, by lens. |
+| `prior_findings_revalidate` | `STILL-RESOLVED` / `REOPENED` / `NEW-FINDING` / `STILL-OPEN` / `NEEDS-HUMAN-REVIEW`; resolved is wrong until disproved. |
+| `pentest_probe_plan` | Bounded probe plan (N per endpoint, no retries, no fuzzing, malformed-body / all-zero-id writes only); runs only with `confirmed=True` and an allowlisted host. |
+| `review_confirm` | Fresh-agent confirmation labels; self-confirmation is not accepted. |
+| `review_supervisory_labels` | Supervisory re-derivation fed only the previous report. |
+| `review_findings_diff` | New / resolved / persisting against the 0600 ledger. |
+| `review_report` | Counts with commands, findings by severity and lens, boundaries, investor-grade claim / proof / caveat / what-not-to-claim. |
+| `assurance_sweep_plan` | The stages of one of the four sweep orderings, their hand-offs and gates. |
+| `assurance_sweep_run` | Advances a sweep one stage from the stage result the agent produced; checkpoints; rollout gating. |
+| `assurance_sweep_report` | GO / MARGINAL / NO-GO for a sweep via `readiness_score`. |
 
 ### tools/ -- 11 tools
 
@@ -171,6 +308,21 @@ no PII surfaces in output.
 | `latlon_to_utm` | Converts coordinates to UTM. |
 | `reverse_geocode` | Returns neighborhood, postcode, city for a lat/lon via Nominatim. |
 
+### Prompts -- 6
+
+The first prompts in this repo. Each is an `@mcp.prompt()` procedure that sequences the adversarial
+assurance tools above; the caller supplies roots, doc globs and the probe allowlist, and nothing in
+the text names a deployment.
+
+| Prompt | Procedure |
+|---|---|
+| `adversarial_doc_refresh` | A: preflight, blind truth set, claims, verify, rewrite plan, refutation rounds, supervisory, cross-doc, hand-off. |
+| `adversarial_pentest` | B: preflight, re-validate prior findings, discovery by lens, bounded probe plan, fresh-agent confirmation, ground-up blind audit, supervisory, remediation check, report. |
+| `assurance_sweep` | C: pentest -> docs -> supervisory. |
+| `assurance_sweep_docs_first` | D: docs -> pentest -> attack the docs -> supervisory. |
+| `assurance_sweep_docs_first_revalidated` | E: docs -> pentest -> docs -> pentest re-validation (waits for `rollout_confirmed`) -> supervisory. |
+| `assurance_sweep_pentest_first_revalidated` | F: pentest -> docs -> pentest re-validation (waits for `rollout_confirmed`) -> docs -> supervisory. |
+
 ---
 
 ## Second brain
@@ -227,6 +379,12 @@ export AGENTIC_MCP_STATE_DIR=/path/to/your/state/directory
 
 On first run the server confirms the state directory path and asks you to acknowledge
 before writing any files.
+
+```bash
+# Optional -- describes your stack for stack_health_status. Every key is optional;
+# without it the stack is just <base_url>/healthz on http://127.0.0.1:8000.
+export AGENTIC_MCP_STACK_HEALTH='{"base_url":"http://127.0.0.1:8000","services":{"web":"http://127.0.0.1:8000/healthz","queue":"http://127.0.0.1:8001/healthz"},"status_path":"/admin/status"}'
+```
 
 ## Usage
 

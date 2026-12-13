@@ -4,10 +4,91 @@ agentic/health_monitor.py -- HTTP health checks and feed freshness auditing.
 Works against any URL. No platform-specific endpoints are hardcoded.
 """
 
+import json
+import os
 import time
 import datetime
 import httpx
 from functools import reduce
+
+# Optional JSON env var describing a deployment's stack for stack_health_status():
+#   {"base_url": "http://127.0.0.1:8000",
+#    "services": {"web": "http://127.0.0.1:8000/healthz", "queue": "http://127.0.0.1:8001/healthz"},
+#    "status_path": "/admin/status"}
+# Every key is optional; explicit arguments override it; nothing is hard-coded.
+STACK_HEALTH_ENV = "AGENTIC_MCP_STACK_HEALTH"
+_STACK_DEFAULTS = {"base_url": "http://127.0.0.1:8000", "services": None, "status_path": None, "timeout_seconds": 8.0}
+
+
+def stack_health_config(overrides: dict | None = None) -> dict:
+    """Generic defaults <- AGENTIC_MCP_STACK_HEALTH (JSON) <- explicit overrides.
+    With no services configured the stack is just <base_url>/healthz."""
+    cfg = dict(_STACK_DEFAULTS)
+    raw = os.environ.get(STACK_HEALTH_ENV, "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                cfg.update({k: v for k, v in parsed.items() if k in cfg})
+        except json.JSONDecodeError:
+            cfg["env_error"] = f"{STACK_HEALTH_ENV} is not valid JSON; ignored"
+    for k, v in (overrides or {}).items():
+        if k in _STACK_DEFAULTS and v is not None:
+            cfg[k] = v
+    base = str(cfg["base_url"]).rstrip("/")
+    if not cfg["services"]:
+        cfg["services"] = {"web": f"{base}/healthz"}
+    return cfg
+
+
+def stack_health_status(
+    base_url: str | None = None,
+    services: dict | None = None,
+    status_path: str | None = None,
+    bearer_token: str | None = None,
+    timeout_seconds: float | None = None,
+) -> dict:
+    """
+    Health of a whole stack in one call: an HTTP check per named service URL and,
+    if a status path is configured, the JSON record it returns (a watchdog's last
+    run, for instance). Nothing deployment-specific is built in: services and the
+    status path come from the arguments or AGENTIC_MCP_STACK_HEALTH.
+
+    Returns:
+        {
+          "all_healthy": bool,
+          "endpoints": {name: http_health_check result},
+          "status": dict | None,      # the status record, with age_seconds when it carries "unix"
+          "config": {base_url, services, status_path},
+        }
+    """
+    cfg = stack_health_config({"base_url": base_url, "services": services, "status_path": status_path, "timeout_seconds": timeout_seconds})
+    timeout = float(cfg["timeout_seconds"])
+    results = {name: http_health_check(url, expected_status=200, timeout_seconds=timeout) for name, url in cfg["services"].items()}
+    status_record = None
+    if cfg["status_path"]:
+        url = cfg["status_path"] if str(cfg["status_path"]).startswith("http") else f"{str(cfg['base_url']).rstrip('/')}{cfg['status_path']}"
+        headers = {"Authorization": f"Bearer {bearer_token}"} if bearer_token else {}
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                r = client.get(url, headers=headers)
+            if r.status_code == 200:
+                status_record = r.json()
+                if isinstance(status_record, dict) and isinstance(status_record.get("unix"), (int, float)):
+                    status_record["age_seconds"] = int(time.time()) - int(status_record["unix"])
+            else:
+                status_record = {"error": f"status endpoint returned {r.status_code}"}
+        except Exception as exc:
+            status_record = {"error": str(exc)}
+    out = {
+        "all_healthy": all(v.get("healthy") for v in results.values()),
+        "endpoints": results,
+        "status": status_record,
+        "config": {"base_url": cfg["base_url"], "services": cfg["services"], "status_path": cfg["status_path"]},
+    }
+    if cfg.get("env_error"):
+        out["warning"] = cfg["env_error"]
+    return out
 
 
 def http_health_check(

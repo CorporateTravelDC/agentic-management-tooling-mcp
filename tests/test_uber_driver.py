@@ -191,3 +191,27 @@ def test_run_all_and_synthesis_end_to_end(tmp_path):
     for h in ("## 1. Account", "## 2. Export format", "## 6. Cancellations", "## 10. Payment methods", "## 12. Provenance"):
         assert h in md
     assert "no format change" in md and "mirror_of:" in md and "411111" not in md and "PLATE9" not in md and "NAME" not in md
+
+
+def test_price_spread_share_tiers_divergence_and_holiday(tmp_path):
+    cols = TRIP_COLS + ["original_fare_usd", "trip_distance_miles", "surge_multiplier", "driver_surge_multiplier"]
+    p = write(tmp_path / "t.csv", cols, [
+        trip("2025-11-28 10:00:00", product="uberX", fare=15.0, original_fare_usd="20", trip_distance_miles="10",
+             surge_multiplier="1.5", driver_surge_multiplier="1.2", is_surged="true"),          # Black Friday
+        trip("2025-11-10 10:00:00", product="uberX", fare=15.0, original_fare_usd="20", trip_distance_miles="10",
+             surge_multiplier="1.0", driver_surge_multiplier="1.0"),
+        trip("2025-11-11 10:00:00", product="Wait More & Save More", fare=6.0, original_fare_usd="15",
+             trip_distance_miles="10", surge_multiplier="1.0", driver_surge_multiplier="1.0"),
+        trip("2025-11-12 10:00:00", "requester_canceled", product="uberX", fare=15.0, original_fare_usd="20"),
+    ])
+    a = ud.uber_price_spread(p)
+    assert a["trips"] == 3 and a["rider_usd"] == 55 and a["driver_usd"] == 36
+    assert a["uber_share"] == round(1 - 36 / 55, 3)
+    w = [t for t in a["wait_tiers_vs_uberx"] if t["product"] == "Wait More & Save More"][0]
+    assert w["rider_vs_uberx"] == 0.75 and w["driver_vs_uberx"] == 0.4      # rider saves 25%, driver loses 60%
+    assert a["surge_divergence"]["trips"] == 1 and a["surge_divergence"]["rider_higher"] == 1
+    hol = {b["key"]: b["trips"] for b in a["by_holiday"]}
+    assert hol == {"thanksgiving week": 1, "other": 2}
+    assert "SECRET1" not in str(a)
+    import json; json.dumps(a)
+    assert ud.uber_price_spread(p, since="2025-11-20")["trips"] == 1

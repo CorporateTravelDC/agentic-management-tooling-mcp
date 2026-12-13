@@ -17,6 +17,9 @@ normaliser; these read the other driver files it does not:
   uber_ratings_summary         distribution of ratings received (the file has no dates: nothing here is dated)
   uber_app_offer_events        daily offer received / accepted / rejected / expired counts from the app analytics
                                file, reading ONLY its time and event columns (never location or device columns)
+  uber_price_spread            rider charge vs driver upfront fare on completed trips: Uber's share, per-mile price
+                               spread, rider-vs-driver surge divergence, wait-tier products against uberX, and
+                               Thanksgiving week against the rest (2026-11-28)
 
 Privacy: no function returns a name, licence plate, coordinate, device id, IP address or message text. Times are
 the export's local wall-clock times (America/New_York for a DC driver), labelled as local.
@@ -547,3 +550,88 @@ def uber_message_metrics(zip_path: str | Path) -> dict:
             "tip_usd_total": round(sum(v["usd"] for v in tips.values()), 2),
             "rating_values_by_day": [{"date": d, "values": sorted(v)} for d, v in sorted(ratings.items())],
             "note": "tip amounts are those the notices state; the window is only what the export's message file covers"}
+
+
+# ---------------------------------------------------------------------------
+# Rider charge vs driver fare (2026-11-28)
+# ---------------------------------------------------------------------------
+
+_WAIT_TIERS = ("Wait More & Save More", "UberX Saver")
+_X_TIERS = ("uberX", "UberX Priority")
+
+
+def _pct(xs: list[float], q: float) -> float | None:
+    if not xs:
+        return None
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(q * (len(xs) - 1) + 0.5))], 2)
+
+
+def _thanksgiving_week(d: datetime.datetime) -> bool:
+    """Wednesday before US Thanksgiving through the Sunday after (Black Friday weekend)."""
+    nov1 = datetime.date(d.year, 11, 1)
+    tg = nov1 + datetime.timedelta(days=(3 - nov1.weekday()) % 7 + 21)
+    return tg - datetime.timedelta(days=1) <= d.date() <= tg + datetime.timedelta(days=3)
+
+
+def uber_price_spread(trips_csv: str | Path, since: str | None = None, divergence_tol: float = 0.05) -> dict:
+    """
+    Completed trips with both a rider charge (original_fare_usd) and a driver upfront fare. Per group: trips, rider
+    and driver totals, Uber's share of the rider charge (1 - driver/rider, from the totals) and its per-trip median,
+    rider and driver $/mile. Surge divergence: trips whose rider surge_multiplier and driver_surge_multiplier differ
+    by more than divergence_tol. The rider charge includes booking fee, tolls and taxes the driver fare may not, so
+    "Uber's share" is an upper bound on the platform take, not the take itself.
+    """
+    lo = _since(since)
+    trips = []
+    for r in _rows(trips_csv):
+        t = _ts(r.get("request_timestamp_local"))
+        rider, driver = _num(r.get("original_fare_usd")), _num(r.get("driver_upfront_fare_usd"))
+        if not (_completed(r) and t and rider and driver and rider > 0) or (lo and t < lo):
+            continue
+        miles = _num(r.get("trip_distance_miles"))
+        trips.append({"t": t, "product": r.get("product_type_name") or "unknown", "rider": rider, "driver": driver,
+                      "miles": miles if miles and miles > 0.2 else None, "surged": r.get("is_surged") == "true",
+                      "rs": _num(r.get("surge_multiplier")), "ds": _num(r.get("driver_surge_multiplier"))})
+
+    def summary(ts: list[dict]) -> dict:
+        rider, driver = sum(x["rider"] for x in ts), sum(x["driver"] for x in ts)
+        rpm = [x["rider"] / x["miles"] for x in ts if x["miles"]]
+        dpm = [x["driver"] / x["miles"] for x in ts if x["miles"]]
+        return {"trips": len(ts), "rider_usd": round(rider, 2), "driver_usd": round(driver, 2),
+                "uber_share": round(1 - driver / rider, 3) if rider else None,
+                "uber_share_median": round(statistics.median(1 - x["driver"] / x["rider"] for x in ts), 3) if ts else None,
+                "rider_per_mile": {"p10": _pct(rpm, .1), "p50": _pct(rpm, .5), "p90": _pct(rpm, .9)},
+                "driver_per_mile": {"p10": _pct(dpm, .1), "p50": _pct(dpm, .5), "p90": _pct(dpm, .9)}}
+
+    def by(key) -> list[dict]:
+        g = collections.defaultdict(list)
+        for x in trips:
+            g[key(x)].append(x)
+        return [{"key": k, **summary(v)} for k, v in sorted(g.items())]
+
+    div = [x for x in trips if x["rs"] is not None and x["ds"] is not None and abs(x["rs"] - x["ds"]) > divergence_tol]
+    x_rider = statistics.median([x["rider"] / x["miles"] for x in trips if x["product"] == "uberX" and x["miles"]] or [0]) or None
+    x_driver = statistics.median([x["driver"] / x["miles"] for x in trips if x["product"] == "uberX" and x["miles"]] or [0]) or None
+    tiers = []
+    for p in _WAIT_TIERS + _X_TIERS:
+        ts = [x for x in trips if x["product"] == p and x["miles"]]
+        if not ts:
+            continue
+        rpm = statistics.median(x["rider"] / x["miles"] for x in ts)
+        dpm = statistics.median(x["driver"] / x["miles"] for x in ts)
+        tiers.append({"product": p, "trips": len(ts), "rider_per_mile_p50": round(rpm, 2), "driver_per_mile_p50": round(dpm, 2),
+                      "rider_vs_uberx": round(rpm / x_rider, 3) if x_rider else None,
+                      "driver_vs_uberx": round(dpm / x_driver, 3) if x_driver else None})
+    return {"since": since, **summary(trips),
+            "by_product": by(lambda x: x["product"]),
+            "by_month": by(lambda x: x["t"].strftime("%Y-%m")),
+            "by_surge": by(lambda x: "surged" if x["surged"] else "not surged"),
+            "by_holiday": by(lambda x: "thanksgiving week" if _thanksgiving_week(x["t"]) else "other"),
+            "wait_tiers_vs_uberx": tiers,
+            "surge_divergence": {"tolerance": divergence_tol, "trips": len(div),
+                                 "rider_higher": sum(x["rs"] > x["ds"] for x in div),
+                                 "driver_higher": sum(x["ds"] > x["rs"] for x in div),
+                                 "by_product": dict(collections.Counter(x["product"] for x in div).most_common()),
+                                 "median_rider_minus_driver": round(statistics.median(x["rs"] - x["ds"] for x in div), 2) if div else None},
+            "note": "rider charge includes booking fee, tolls and taxes; uber_share is an upper bound on the platform take"}

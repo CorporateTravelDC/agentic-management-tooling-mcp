@@ -36,6 +36,41 @@ def locked(path: Path):
         os.close(fd)
 
 
+def jsonl_ledger_path(name: str, override: str = "") -> Path:
+    """Where a module's append-only JSONL ledger lives: `override` if given, else
+    <AGENTIC_MCP_STATE_DIR>/<name>, else ~/.local/state/agentic-mcp/<name>."""
+    if override:
+        return Path(override).expanduser()
+    base = os.environ.get("AGENTIC_MCP_STATE_DIR", "").strip() or str(Path.home() / ".local/state/agentic-mcp")
+    return Path(base).expanduser() / name
+
+
+def jsonl_append(path: Path, rec: dict) -> None:
+    """Append one record (UTC `ts` stamped) to a 0600 JSONL ledger, creating it 0600."""
+    import datetime as _dt
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a") as f:
+        f.write(json.dumps({"ts": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **rec},
+                           sort_keys=True, default=str) + "\n")
+
+
+def jsonl_read(path: Path) -> list[dict]:
+    """Every record in a JSONL ledger ([] when it does not exist); bad lines skipped."""
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
 def atomic_write_json(path: Path, data: Any) -> None:
     """Write `data` as JSON to `path` atomically: temp file in the same
     directory, fsynced, then os.replace() over the target. Callers that

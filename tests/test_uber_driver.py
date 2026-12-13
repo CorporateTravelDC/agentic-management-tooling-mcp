@@ -188,8 +188,14 @@ def test_run_all_and_synthesis_end_to_end(tmp_path):
     res = ur.uber_run_all(z, tmp_path / "work", since="2026-09-01")
     assert res["normalize"]["record_count"] == 1 and res["cancel_all"]["cancelled"] == 1
     md = ur.uber_synthesis_markdown(res, "2026-11-25", "abc1234", previous_fingerprint=res["fingerprint"], mirror=True)
-    for h in ("## 1. Account", "## 2. Export format", "## 6. Cancellations", "## 10. Payment methods", "## 12. Provenance"):
+    for h in ("## 1. Account", "## 2. Export format", "## 6. Cancellations", "## 10. Payment methods",
+              "## 12. Calls and watched files", "## 13. Provenance"):
         assert h in md
+    assert "no call_transcripts file" in md
+    tl = ud.uber_watch_timeline(ur.uber_timeline_entries([("2026-10-06", tmp_path / "missing.json")], "2026-11-25",
+                                                         {"files": [{"file": "Account and Profile/call_transcripts-0.csv", "rows": 2}]}))
+    md2 = ur.uber_synthesis_markdown(res, "2026-11-25", "abc1234", timeline=tl)
+    assert "| `Account and Profile/call_transcripts-0.csv` | 2 | 2026-11-25 | no |" in md2
     assert "no format change" in md and "mirror_of:" in md and "411111" not in md and "PLATE9" not in md and "NAME" not in md
 
 
@@ -215,3 +221,236 @@ def test_price_spread_share_tiers_divergence_and_holiday(tmp_path):
     assert "SECRET1" not in str(a)
     import json; json.dumps(a)
     assert ud.uber_price_spread(p, since="2025-11-20")["trips"] == 1
+def _calls_zip(path, rows):
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("Uber Data/Account and Profile/call_transcripts-0.csv",
+                    "conversation_id,start_time,participant_type,transcript_detail\n" + "".join(rows))
+    return path
+
+
+def test_call_transcripts_counts_only(tmp_path):
+    z = _calls_zip(tmp_path / "c.zip", [
+        'conv-a,2026-11-25 14:44:31,customer,"Hello, my trip was wrong."\n',
+        'conv-a,2026-11-25 14:44:40,agent,"Sorry to hear that."\n',
+        'conv-b,2026-12-02 09:00:00,customer,"Second call."\n'])
+    c = ud.uber_call_transcripts(z)
+    assert c["present"] and c["conversations"] == 2 and c["utterances"] == 3
+    assert c["by_participant"] == {"customer": 2, "agent": 1}
+    assert c["conversations_by_month"] == {"2026-11": 1, "2026-12": 1}
+    assert c["first"] == "2026-11-25 14:44:31" and c["last"] == "2026-12-02 09:00:00"
+    blob = str(c)
+    for word in ("trip was wrong", "Sorry", "Second call", "conv-a"):
+        assert word not in blob, word
+    census = ud.uber_export_census(z)
+    f = census["files"][0]
+    td = next(x for x in f["column_census"] if x["column"] == "transcript_detail")
+    assert td["free_text"] is True and "values" not in td and "trip was wrong" not in str(census)
+    assert f["date_column"] == "start_time" and f["date_span"] == ["2026-11-25 14:44:31", "2026-12-02 09:00:00"]
+    with zipfile.ZipFile(tmp_path / "none.zip", "w") as zf:
+        zf.writestr("Uber Data/Driver/driver_agreements-0.csv", "a\n1\n")
+    assert ud.uber_call_transcripts(tmp_path / "none.zip")["present"] is False
+
+
+def test_watch_timeline_flags_new_and_climbing_files():
+    fp = lambda **rows: {"files": [{"file": k.replace("__", "/"), "rows": v} for k, v in rows.items()]}
+    t = ud.uber_watch_timeline([
+        {"export": "2026-10-06", "fingerprint": fp(Driver__driver_lifetime_trips=900)},
+        {"export": "2026-11-25", "fingerprint": fp(Driver__driver_lifetime_trips=1000, Rider__rider_app_analytics=10)},
+        {"export": "2026-12-12", "fingerprint": fp(Driver__driver_lifetime_trips=1025, Rider__rider_app_analytics=5,
+                                                   **{"Account and Profile__call_transcripts-0.csv": 1})},
+    ])
+    w = {x["file"]: x for x in t["watched"]}
+    assert "Driver/driver_lifetime_trips" not in w           # present from the first export, not recording-like
+    calls = w["Account and Profile/call_transcripts-0.csv"]
+    assert calls["recording_like"] and calls["new_in_latest"] and calls["first_seen"] == "2026-12-12" and not calls["climbing"]
+    ra = w["Rider/rider_app_analytics"]
+    assert ra["first_seen"] == "2026-11-25" and ra["climbing"] is False and [s["rows"] for s in ra["series"]] == [None, 10, 5]
+    t2 = ud.uber_watch_timeline([{"export": "a", "fingerprint": fp(**{"x__call_transcripts-0.csv": 1})},
+                                 {"export": "b", "fingerprint": fp(**{"x__call_transcripts-0.csv": 4})}])
+    assert t2["watched"][0]["climbing"] is True
+
+
+def _zip(path, files):
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, text in files.items():
+            zf.writestr("Uber Data/" + name, text)
+    return path
+
+
+def test_backtest_tells_relabel_backfill_rewrite_and_moves(tmp_path):
+    old = _zip(tmp_path / "old.zip", {
+        "Driver/online-0.csv": "timestamp,city_id,status\n2026-10-01 01:00,7,online\n2026-10-02 01:00,7,offline\n"
+                               "2026-11-01 01:00,8,online\n2026-11-02 01:00,8,online\n",
+        "Driver/payments-0.csv": "timestamp,trip_ref,amount\n" + "".join(f"2026-10-0{i} 00:00,ref-{i},1{i}\n" for i in range(1, 8)),
+    })
+    new = _zip(tmp_path / "new.zip", {
+        "Driver/online-0.csv": "timestamp,city_name,status,vehicle_ref\n2026-10-01 01:00,alpha,online,veh-a\n"
+                               "2026-10-02 01:00,alpha,offline,veh-a\n2026-11-01 01:00,beta,online,\n2026-11-02 01:00,beta,online,\n"
+                               "2026-12-01 01:00,beta,online,veh-a\n",
+        "Driver/statements-0.csv": "week,trip_ref\n" + "".join(f"2026-10-0{i},ref-{i}\n" for i in range(1, 8)),
+    })
+    b = ud.uber_backtest(old, new)
+    f = b["files"][0]
+    assert f["file"] == "Driver/online-0.csv" and f["added_columns"] == ["city_name", "vehicle_ref"] and f["removed_columns"] == ["city_id"]
+    assert f["overlap_kept_share"] == 1.0 and [m["dropped"] for m in f["months"]] == [0, 0]
+    assert f["added_column_fill_by_month"]["vehicle_ref"] == {"2026-10": 1.0, "2026-11": 0.0, "2026-12": 1.0}
+    rl = {(r["removed"], r["added"]): r for r in f["relabel_tests"]}
+    assert rl[("city_id", "city_name")]["one_to_one_share"] == 1.0
+    mv = {m["file"]: m for m in b["file_moves"]}
+    assert mv["Driver/statements-0.csv"]["direction"] == "appeared"
+    assert mv["Driver/statements-0.csv"]["matches"][0] == {"column": "trip_ref", "found_in": "Driver/payments-0.csv :: trip_ref", "share_of_values": 1.0}
+    assert mv["Driver/payments-0.csv"]["direction"] == "disappeared"
+    for secret in ("alpha", "beta", "ref-1", "veh-a"):
+        assert secret not in str(b), secret
+
+
+def test_backtest_flags_rewritten_history(tmp_path):
+    old = _zip(tmp_path / "o.zip", {"Driver/t-0.csv": "timestamp,fare\n2026-10-01 01:00,10\n2026-10-02 01:00,12\n"})
+    new = _zip(tmp_path / "n.zip", {"Driver/t-0.csv": "timestamp,fare\n2026-10-01 01:00,10\n2026-10-02 01:00,13\n"})
+    m = ud.uber_backtest(old, new)["files"][0]["months"][0]
+    assert (m["kept"], m["dropped"], m["added"]) == (1, 1, 1)
+
+
+def test_app_versions_by_day(tmp_path):
+    z = _zip(tmp_path / "a.zip", {"Driver/driver_app_analytics-0.csv":
+        "time,msg.driver_app.version,msg.driver_app.device.os_version,msg.driver_app.device.ip_address,event_name\n"
+        "2026-11-11 10:00:00,4.605.10002,17,192.0.2.10,x\n2026-11-12 10:00:00,4.605.10002,17,192.0.2.10,x\n"
+        "2026-11-14 10:00:00,4.606.10000,17,192.0.2.10,x\n"})
+    v = ud.uber_app_versions(z)["Driver/driver_app_analytics-0.csv"]
+    assert v["versions"]["msg.driver_app.version"]["4.605.10002"] == {"first": "2026-11-11", "last": "2026-11-12", "events": 2}
+    assert v["app_version_first_days"] == ["2026-11-11", "2026-11-14"]
+    assert "192.0.2.10" not in str(v)
+
+
+def test_backtest_counts_repeated_rows(tmp_path):
+    z = _zip(tmp_path / "r.zip", {"Driver/driver_lifetime_ratings_received-0.csv": "rating\n5\n5\n5\n4\n"})
+    f = ud.uber_backtest(z, z)["files"][0]
+    assert f["overlap_kept_share"] == 1.0 and f["months"][0]["kept"] == 4
+
+
+def test_app_versions_flag_a_rollback(tmp_path):
+    z = _zip(tmp_path / "b.zip", {"Driver/driver_app_analytics-0.csv":
+        "time,msg.driver_app.version,event_name\n2026-12-10 08:00:00,4.609.10001,x\n2026-12-10 09:00:00,4.610.10000,x\n"
+        "2026-12-11 20:00:00,4.609.10002,x\n2026-12-11 21:00:00,4.609.10002,x\n"})
+    v = ud.uber_app_versions(z)["Driver/driver_app_analytics-0.csv"]
+    assert v["rollbacks"] == [{"day": "2026-12-11", "older": "4.609.10002", "after": "4.610.10000", "events": 2}]
+    clean = _zip(tmp_path / "c.zip", {"Driver/driver_app_analytics-0.csv":
+        "time,msg.driver_app.version,event_name\n2026-12-10 08:00:00,4.609.10001,x\n2026-12-10 09:00:00,4.610.10000,x\n"})
+    assert ud.uber_app_versions(clean)["Driver/driver_app_analytics-0.csv"]["rollbacks"] == []
+
+
+def test_event_states_places_recording_events_in_driver_state(tmp_path):
+    online = write(tmp_path / "o.csv", ["earner_state", "begin_timestamp_utc", "end_timestamp_utc"], [
+        {"earner_state": "offline", "begin_timestamp_utc": "2026-11-27T10:00:00.000Z", "end_timestamp_utc": "2026-11-27T14:00:00.000Z"},
+        {"earner_state": "open", "begin_timestamp_utc": "2026-11-27T14:00:00.000Z", "end_timestamp_utc": "2026-11-27T15:00:00.000Z"},
+        {"earner_state": "ontrip", "begin_timestamp_utc": "2026-11-27T15:00:00.000Z", "end_timestamp_utc": "2026-11-27T16:00:00.000Z"},
+    ])
+    ana = write(tmp_path / "a.csv", ["time", "event_name", "msg.driver_app.device.ip_address"], [
+        {"time": "2026-11-27 14:10:00", "event_name": "marketplace_unified_offer_received", "msg.driver_app.device.ip_address": "192.0.2.10"},
+        {"time": "2026-11-27 14:20:00", "event_name": "rmr_start_recording_validation_event"},
+        {"time": "2026-11-27 15:30:00", "event_name": "audio_record_upload_worker_lifetime"},
+        {"time": "2026-11-27 11:00:00", "event_name": "safety_audio_recording_state_machine_state_change_event_event"},
+        {"time": "2026-11-27 18:00:00", "event_name": "rmr_start_recording_validation_event"},
+        {"time": "2026-11-27 14:30:00", "event_name": "driver_motionstash_buffer_full"},
+    ])
+    r = ud.uber_event_states(online, ana)
+    assert r["time_basis"] == "utc" and r["offer_events_inside_online"]["as_utc"] == 1.0
+    rec = r["families"]["recording"]
+    assert rec["total"] == 4 and rec["by_state"] == {"open": 1, "ontrip": 1, "offline": 1, "no_state": 1}
+    day = rec["days"][0]
+    assert day["day"] == "2026-11-27" and day["online_h"] == 2.0 and day["per_online_h"] == 2.0 and day["offline"] == 1
+    assert r["families"]["motion"]["by_state"] == {"open": 1}
+    assert "192.0.2.10" not in str(r)
+
+
+def test_flagged_new_names_and_report_section(tmp_path):
+    prev = {"families": {"recording": {"event_names": {"rmr_start_recording_validation_event": 3}}}}
+    cur = {"families": {"recording": {"event_names": {"rmr_start_recording_validation_event": 1, "rmr_new_upload": 2}},
+                        "dashcam": {"event_names": {"dashcam_edit_button": 1}}}}
+    assert ud.uber_flagged_new_names(prev, cur) == {"recording": ["rmr_new_upload"], "dashcam": ["dashcam_edit_button"]}
+    assert ud.uber_flagged_new_names(cur, cur) == {}
+    from gig_mobility import uber_report as ur
+    res = {"flagged": {"time_basis": "utc", "offer_events_inside_online": {"as_utc": 1.0}, "state_data_ends": "x",
+                       "families": {"recording": {"total": 4, "by_state": {"open": 2, "offline": 1, "no_state": 1},
+                                                  "days": [{"per_online_h": 3.0, "online_h": 1.0}], "event_names": {"rmr_new_upload": 4}}}}}
+    md = ur.uber_synthesis_markdown(res, "2026-12-12", "abc1234", previous_flagged=prev)
+    assert "| recording | 4 | 2 | 0 | 0 | **1** | 1 | 3.0 |" in md and "New event names since the previous export" in md
+
+
+def test_lookup_states_by_state_beacon_and_phase(tmp_path):
+    online = write(tmp_path / "o.csv", ["earner_state", "begin_timestamp_utc", "end_timestamp_utc"], [
+        {"earner_state": "offline", "begin_timestamp_utc": "2026-11-27T00:00:00.000Z", "end_timestamp_utc": "2026-11-27T12:00:00.000Z"},
+        {"earner_state": "open", "begin_timestamp_utc": "2026-11-27T12:00:00.000Z", "end_timestamp_utc": "2026-11-27T14:00:00.000Z"},
+    ])
+    base = 1795780800.0                       # 2026-11-27T12:00:00Z
+    beacon = [[base - 3600 + 300 * i, "tc.example.com", "A", "answered", 1] for i in range(24)]   # every 5 min
+    beacon.append([base + 3 * 3600, "late.example.com", "A", "answered", 1])   # window runs to 15:00Z
+    bursty = [[base + d, "api.example.com", "A", "answered", 2] for d in (10, 12, 15, 2000, 2003, 6000)]
+    r = ud.uber_lookup_states(online, beacon + bursty, phases={"p1": [0, base], "p2": [base, base * 2]})
+    tc, api = r["names"]["tc.example.com"], r["names"]["api.example.com"]
+    assert r["online_hours_in_window"] == 2.0
+    assert tc["by_state"] == {"offline": 12, "open": 12} and tc["offline_share"] == 0.5 and tc["median_gap_s"] == 300.0
+    assert tc["gap_cv"] == 0.0 and tc["by_phase"] == {"p1": 12, "p2": 12}
+    assert api["by_state"] == {"open": 6} and api["by_device"] == {"2": 6} and api["gap_cv"] > 1
+
+
+def test_ad_id_check_flags_a_stored_copy_after_the_clear(tmp_path):
+    old_id, new_id, zeros = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", "00000000-0000-0000-0000-000000000000"
+    import hashlib
+    fp = hashlib.sha256(old_id.encode()).hexdigest()[:8]
+    cols = ["time", "event_name", "msg.driver_app.device.google_advertising_id"]
+    pins = {"ad_id": {"old_fingerprints": [fp], "cleared_by_utc": "2026-12-12T14:19Z"}}
+    before = [{"time": "2026-12-11 10:00:00", "event_name": "x", "msg.driver_app.device.google_advertising_id": old_id}]
+    ok = write(tmp_path / "ok.csv", cols, before + [{"time": "2026-12-13 10:00:00", "event_name": "x", "msg.driver_app.device.google_advertising_id": zeros},
+                                                    {"time": "2026-12-13 10:01:00", "event_name": "x", "msg.driver_app.device.google_advertising_id": ""}])
+    r = ud.uber_ad_id_check(ok, pins)
+    assert r["verdict"].startswith("ok") and r["after_clear"] == {"zeros": 1, "blank": 1} and r["fingerprints"][fp]["pinned"]
+    stored = write(tmp_path / "s.csv", cols, before + [{"time": "2026-12-13 10:00:00", "event_name": "x", "msg.driver_app.device.google_advertising_id": old_id}])
+    assert ud.uber_ad_id_check(stored, pins)["verdict"].startswith("FLAG: the old")
+    fresh = write(tmp_path / "n.csv", cols, before + [{"time": "2026-12-13 10:00:00", "event_name": "x", "msg.driver_app.device.google_advertising_id": new_id}])
+    r = ud.uber_ad_id_check(fresh, pins)
+    assert r["verdict"].startswith("FLAG: a new") and old_id not in str(r) and new_id not in str(r)
+
+
+def test_call_channel_check_reads_voip_vs_help_call(tmp_path):
+    def mk(name, calls, events):
+        z = tmp_path / name
+        with zipfile.ZipFile(z, "w") as zf:
+            zf.writestr("Uber Data/Account and Profile/call_transcripts-0.csv",
+                        "conversation_id,start_time,participant_type,transcript_detail\n"
+                        + "".join(f"{c},{t},customer,words\n" for c, t in calls))
+            zf.writestr("Uber Data/Driver/driver_app_analytics-0.csv",
+                        "time,event_name\n" + "".join(f"{t},{e}\n" for t, e in events))
+        return z
+    cell = ud.uber_call_channel_check(mk("a.zip", [("conv-a", "2026-11-25 14:44:31")],
+                                         [("2026-11-25 14:43:42", "co_help_phone_call_summary_call_us_button"),
+                                          ("2026-11-25 23:57:17", "voip_library_twilio_register")]))
+    assert cell["calls"][0]["verdict"].startswith("phone network") and cell["voip_days"] == ["2026-11-25"]
+    data = ud.uber_call_channel_check(mk("b.zip", [("conv-b", "2026-12-01 10:00:05")],
+                                         [("2026-12-01 09:59:50", "voip_library_twilio_register")]))
+    assert data["calls"][0]["verdict"].startswith("in-app")
+    none = ud.uber_call_channel_check(mk("c.zip", [("conv-c", "2026-12-02 10:00:00")], []))
+    assert none["calls"][0]["verdict"] == "unknown" and "words" not in str(cell) and "conv-a" not in str(cell)
+
+
+def test_ratings_delta_window_and_one_to_one(tmp_path):
+    def mk(name, stars, trips):
+        z = tmp_path / name
+        with zipfile.ZipFile(z, "w") as zf:
+            zf.writestr("Uber Data/Driver/driver_lifetime_ratings_received-0.csv", "five_star_rating\n" + "".join(f"{s}\n" for s in stars))
+            zf.writestr("Uber Data/Driver/driver_lifetime_trips-0.csv", "request_timestamp_local,status\n"
+                        + "".join(f"{t},{st}\n" for t, st in trips))
+        return z
+    trips = [("2026-11-20 10:00:00", "completed"), ("2026-11-26 09:00:00", "completed"),
+             ("2026-11-28 18:00:00", "completed"), ("2026-11-29 08:00:00", "requester_canceled")]
+    prev = mk("p.zip", [5, 5, 4], trips[:1])
+    cur = mk("c.zip", [5, 5, 4, 1, 5], trips)
+    d = ud.uber_ratings_delta(prev, cur, "2026-11-25", "2026-12-12")["driver"]
+    assert d["order"] == "appended" and d["new"] == 2 and d["new_stars"] == {"1": 1, "5": 1}
+    assert d["completed_trips_in_window"] == 2
+    assert d["one_to_one"] == [{"trip_requested": "2026-11-26 09:00:00", "stars": "1"},
+                               {"trip_requested": "2026-11-28 18:00:00", "stars": "5"}]
+    cur2 = mk("c2.zip", [5, 5, 4, 1], trips)
+    d2 = ud.uber_ratings_delta(prev, cur2, "2026-11-25", "2026-12-12")["driver"]
+    assert "one_to_one" not in d2 and "cannot be paired" in d2["one_to_one_note"]
+    assert ud.uber_ratings_delta(prev, cur, "2026-11-25", "2026-12-12")["rider"] == {"present": False}

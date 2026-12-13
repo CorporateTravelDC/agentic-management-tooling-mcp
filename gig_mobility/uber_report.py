@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import zipfile
 from pathlib import Path
 
@@ -51,7 +52,8 @@ def _extract(zip_path: str | Path, workdir: str | Path) -> dict:
     return out
 
 
-def uber_run_all(zip_path: str | Path, workdir: str | Path, since: str | None = None, geocode: bool = False) -> dict:
+def uber_run_all(zip_path: str | Path, workdir: str | Path, since: str | None = None, geocode: bool = False,
+                 pins: dict | None = None) -> dict:
     """Run every analysis on one export. `since` (ISO date) adds the windowed views next to the lifetime ones."""
     f = _extract(zip_path, workdir)
     res: dict = {"since": since, "files_found": sorted(f), "files_missing": sorted(set(_FILES) - set(f))}
@@ -88,7 +90,13 @@ def uber_run_all(zip_path: str | Path, workdir: str | Path, since: str | None = 
         res["ratings"] = ud.uber_ratings_summary(f["ratings"])
     if "analytics" in f:
         res["app"] = ud.uber_app_offer_events(f["analytics"])
+        res["app_versions"] = ud.uber_app_versions(zip_path)
+        if "online" in f:   # 2026-12-12 (operator): the flagged event stream, every export
+            res["flagged"] = ud.uber_event_states(f["online"], f["analytics"])
+        res["ad_id"] = ud.uber_ad_id_check(f["analytics"], pins)   # 2026-12-12: pinned ad-ID record (fingerprints only)
     res["messages"] = ud.uber_message_metrics(zip_path)
+    res["calls"] = ud.uber_call_transcripts(zip_path)   # 2026-12-12: counts only
+    res["call_channel"] = ud.uber_call_channel_check(zip_path)   # 2026-12-12: data vs cellular, inferred
     res["profile"] = _profile(res["census"])
     return res
 
@@ -119,8 +127,23 @@ def _rate_table(rows: list[dict], label: str) -> list[str]:
     return out
 
 
+def uber_timeline_entries(previous: list[tuple[str, str | Path]], export_date: str, current_fingerprint: dict) -> list[dict]:
+    """Build uber_watch_timeline's entries from earlier runs' results.json files ([(export date, path)], oldest first;
+    a missing or unreadable file is skipped) plus this export's fingerprint."""
+    out = []
+    for ex, path in previous:
+        try:
+            fp = json.loads(Path(path).read_text()).get("fingerprint")
+        except (OSError, ValueError):
+            fp = None
+        if fp:
+            out.append({"export": ex, "fingerprint": fp})
+    out.append({"export": export_date, "fingerprint": current_fingerprint})
+    return out
+
+
 def uber_synthesis_markdown(res: dict, export_date: str, toolkit_rev: str, previous_fingerprint: dict | None = None,
-                            mirror: bool = False) -> str:
+                            mirror: bool = False, timeline: dict | None = None, previous_flagged: dict | None = None) -> str:
     """The vault note, in a fixed section order. mirror=True adds the CURRENT.md mirror fields."""
     L: list[str] = []
     A = L.append
@@ -396,9 +419,74 @@ def uber_synthesis_markdown(res: dict, export_date: str, toolkit_rev: str, previ
             A(f"- `{x['file']}`: {x['rows']} rows, {x['date_span'][0] if x['date_span'] else '?'} to "
               f"{x['date_span'][1] if x['date_span'] else '?'}; topics " + (", ".join(f"{k} {v}" for k, v in sorted(tot.items(), key=lambda i: -i[1])) or "none"))
 
-    # 12. Provenance
+    # 12. Calls and watched files (2026-12-12, operator: "track if that call transcripts climbs")
     A("")
-    A("## 12. Provenance")
+    A("## 12. Calls and watched files")
+    A("")
+    c = res.get("calls") or {}
+    if c.get("present"):
+        A(f"Call transcripts: {c['conversations']} call(s), {c['utterances']} transcribed line(s), "
+          f"{c['first']} to {c['last']} (no zone label); by speaker {c['by_participant']}; "
+          f"{c['transcript_chars']} characters in all. Calls by month: {c['conversations_by_month']}. Counts only, never the words.")
+    else:
+        A("Call transcripts: no call_transcripts file in this export.")
+    cc = (res.get("call_channel") or {}).get("calls") or []
+    if cc:
+        A("Call channel (inferred from app events within 10 min; the export does not log the option chosen): "
+          + "; ".join(f"call {c['call']} {c.get('start_utc', c.get('start'))}: {c['verdict']}" for c in cc))
+    if timeline and timeline.get("watched"):
+        ex = timeline["exports"]
+        A("")
+        A("Watched files (recording-like names, or absent from the first export), rows per export:")
+        A("")
+        A("| file | " + " | ".join(ex) + " | first seen | climbing |")
+        A("|---|" + "---|" * len(ex) + "---|---|")
+        for w in timeline["watched"]:
+            A(f"| `{w['file']}` | " + " | ".join("—" if s["rows"] is None else str(s["rows"]) for s in w["series"])
+              + f" | {w['first_seen']} | {'**yes**' if w['climbing'] else 'no'} |")
+    elif timeline is not None:
+        A("")
+        A("Watched files: none.")
+
+    # 12b. Flagged event stream (2026-12-12, operator): recording, mic/camera permission, dashcam and motion events
+    fl = res.get("flagged") or {}
+    if fl.get("families"):
+        A("")
+        A("Flagged event stream (app analytics; event names and times only, placed in the driver's state at that "
+          f"instant; analytics time read as {fl.get('time_basis')}, offer events inside online time: "
+          f"{fl.get('offer_events_inside_online')}; state data ends {fl.get('state_data_ends')}):")
+        A("")
+        A("| family | events | open | enroute | ontrip | offline | other | median per online h |")
+        A("|---|---|---|---|---|---|---|---|")
+        for fam, v in sorted(fl["families"].items()):
+            st = v["by_state"]
+            other = sum(n for k, n in st.items() if k not in ("open", "enroute", "ontrip", "offline"))
+            rates = sorted(d["per_online_h"] for d in v["days"] if d["per_online_h"] is not None and d["online_h"] >= 0.5)
+            med = rates[len(rates) // 2] if rates else "—"
+            A(f"| {fam} | {v['total']} | {st.get('open', 0)} | {st.get('enroute', 0)} | {st.get('ontrip', 0)} | "
+              f"**{st.get('offline', 0)}** | {other} | {med} |")
+        new = ud.uber_flagged_new_names(previous_flagged, fl) if previous_flagged is not None else None
+        if new:
+            A("")
+            A("**New event names since the previous export:** " + "; ".join(f"{k}: {', '.join(v)}" for k, v in new.items()))
+        elif new is not None:
+            A("")
+            A("No new event names in the flagged families since the previous export.")
+        ad = res.get("ad_id") or {}
+        if ad.get("column"):
+            A("")
+            A(f"Advertising ID ({ad['column']}): {ad['kinds']}; distinct real IDs (fingerprints): "
+              f"{ {k: (v['events'], 'pinned' if v['pinned'] else 'new') for k, v in ad['fingerprints'].items()} }"
+              + (f"; after the clear ({ad['cleared_by_utc']}): {ad['after_clear']} -> **{ad['verdict']}**" if ad.get("verdict") else ""))
+        rb = [r for v in (res.get("app_versions") or {}).values() for r in v.get("rollbacks", [])]
+        if rb:
+            A("")
+            A("**App rollbacks** (events on an older build after a newer one): "
+              + "; ".join(f"{r['day']} {r['older']} after {r['after']} ({r['events']} events)" for r in rb))
+
+    # 13. Provenance
+    A("")
+    A("## 13. Provenance")
     A("")
     A(f"- Source: the operator's own Uber data export, received {export_date}; extracted to the agent scratchpad and deleted after the run.")
     A("- The full census (every column's fill, distinct count, type and range) is kept with the raw export in the "

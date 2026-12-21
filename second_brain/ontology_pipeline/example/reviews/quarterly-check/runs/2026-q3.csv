@@ -1,0 +1,4 @@
+finding,statement,stated_in,source,mark,checked_on,checked_by
+F-01,The approved list has three suppliers.,Travel policy,https://example.org/policies/suppliers,still-true,2026-09-30,member-a01
+F-02,Bookings need a reference number.,Travel policy,https://example.org/policies/travel,still true,2026-09-30,member-b02
+F-03,The supplier portal accepts card payment.,Travel policy,supplier portal help page,still-true,2026-09-30,drafting-agent

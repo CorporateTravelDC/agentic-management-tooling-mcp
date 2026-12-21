@@ -1,0 +1,7 @@
+id,pref_label,alt_labels,definition,scope_note,broader,related,exact_match,close_match,lang
+operations,operations,ops,"The daily work that delivers the services of the organisation.","Use for how work is done. Use governance for who decides.",,,,,
+governance,governance,,"The rules, roles and reviews that control how the organisation decides.",,,,,,
+procurement,procurement,purchasing|buying,"The work to choose suppliers and to buy goods and services.",,operations,finance,,https://vocab.example.net/terms/procurement,
+supplier,supplier,vendor,"An outside organisation that sells goods or services to the organisation.","A supplier is an organisation, not a person.",procurement,,,,
+finance,finance,,"The work to plan, record and report money.",,,,,,
+travel,travel,,"The work to plan and pay for journeys that members make for the organisation.",,operations,,,,

@@ -1,0 +1,3 @@
+id,title,author,created,decided_by,genre,lifecycle,domain,sensitivity
+D-001,Use the approved supplier list,member-a01,2026-10-05,member-a01;member-c03,decision-record,approved,procurement;travel,internal
+D-002,Re-check supplier facts each quarter,member-b02,2026-12-02,operations-team,decision-record,approved,governance,internal

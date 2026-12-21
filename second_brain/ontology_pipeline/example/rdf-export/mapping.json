@@ -1,0 +1,18 @@
+{
+  "namespace": "https://records.example.net/ns/",
+  "classes": {"review": "Panel", "contribution": "Submission", "finding": "Claim", "check": "Recheck"},
+  "properties": {
+    "part_of_review": "inPanel", "check_of": "recheckOf", "mark": "outcome", "stated_in": "statedIn",
+    "source": "checkedAgainst", "finding_key": "claimKey", "run": "runLabel",
+    "checked_on": "http://purl.org/dc/terms/date",
+    "checked_by": "http://www.w3.org/ns/prov#wasAssociatedWith",
+    "title": "http://www.w3.org/2000/01/rdf-schema#label",
+    "author": "http://www.w3.org/ns/prov#wasAttributedTo",
+    "created": "http://purl.org/dc/terms/created"
+  },
+  "marks": {"outcome-ok": "still-true", "outcome-moved": "changed", "outcome-partly": "changed",
+            "outcome-unreachable": "could-not-recheck"},
+  "defaults": {"convened_by": "import", "checked_by": "import"},
+  "contributions": {"path": "contributions",
+                    "pattern": "(?P<review>[^/]+)/(?P<author>[^/]+)/(?P<stamp>\\d{8}T\\d{6}Z)-[^/]*\\.md$"}
+}

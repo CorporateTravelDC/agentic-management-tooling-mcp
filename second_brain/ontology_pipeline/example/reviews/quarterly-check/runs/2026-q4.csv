@@ -1,0 +1,5 @@
+finding,statement,stated_in,source,mark,checked_on,checked_by
+F-01,The approved list has three suppliers.,Travel policy v2,https://example.org/policies/suppliers,still-true,2026-12-15,member-a01
+F-02,Bookings need a reference number.,Travel policy v2,https://example.org/policies/travel,changed,2026-12-15,member-b02
+F-04,Each booking is recorded the same day.,Travel policy v2,,could-not-recheck,2026-12-15,drafting-agent
+F-01,The approved list has three suppliers.,Travel policy v2,https://example.org/policies/suppliers,still-true,2026-12-15,member-a01

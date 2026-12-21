@@ -22,6 +22,7 @@ What you get:
 | `schedule/` | Example systemd user timer (and a cron line below) |
 | `nextcloud/` | Example container setup so the notebook lives in its own, movable home |
 | `skills/` | Two agent skills that call the modules above |
+| `ontology_pipeline/` | Optional, for an organisation: the six stages of the Ontology Pipeline (vocabulary, schema, taxonomy, thesaurus, ontology, knowledge graph) over the same vault, with a backtest before any rule blocks. See [ontology_pipeline/README.md](ontology_pipeline/README.md) |
 
 ## The principle: the vault is the record
 
@@ -254,6 +255,25 @@ Or one cron line (`crontab -e`), also 21:30 every evening:
 30 21 * * * cd "$HOME/src/agentic-management-tooling-mcp" && nice -n 19 python3 -m second_brain.reconcile --vault "$HOME/Nextcloud/vault" >> "$HOME/.local/state/second-brain/cron.log" 2>&1
 ```
 
+## ontology_pipeline/: the same vault, governed for an organisation
+
+When more than one person (or agent) writes to the vault, the terms drift and old
+notes go stale. `ontology_pipeline/` adds the six stages of the Ontology Pipeline
+(Jessica Talisman, "Ontology", Intentional Arrangement): one `org.yaml` gives the
+organisation its own namespace; `init` writes a SKOS vocabulary (from
+`ontology.example.json`, a glossary and the lexicon), SHACL shapes and an OWL core;
+`validate`, `backtest` and `shadow` start blocking rule by rule; `kg` builds a typed
+knowledge graph; `changes` answers "what changed between two reviews". Adapters read
+Markdown, Obsidian, CSV registers, JSON exports and RDF exports, read-only.
+
+Start with [ontology_pipeline/QUICKSTART.md](ontology_pipeline/QUICKSTART.md); the
+design is in [ontology_pipeline/SPEC.md](ontology_pipeline/SPEC.md). Same rules as
+here: standard library only, plain files, create-only writes, synthetic tests.
+
+`ontology.example.json` is now version 1.1: it adds values for organisations, two
+facets (`sensitivity`, `review-mark`) and an optional `thesaurus` block per facet.
+Every 1.0 key and value is unchanged.
+
 ## Skills
 
 `skills/second-brain-remember/` and `skills/second-brain-reconcile/` are agent
@@ -263,7 +283,7 @@ skills (a `SKILL.md` each) that call the modules above. See
 ## Tests
 
 ```sh
-python -m pytest tests/test_second_brain.py
+python -m pytest tests/test_second_brain.py tests/test_ontology_pipeline.py
 ```
 
 All tests use small synthetic vaults in a temporary folder.

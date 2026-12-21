@@ -1,0 +1,60 @@
+# second_brain/ontology_pipeline/templates/shapes.ttl.tmpl -- SHACL shapes for the metadata schema (stage 2).
+# This file is the specification. The runtime check is validate.py RULES, a hand-written twin. The test suite
+# requires that the two agree on every rule (sh:name), path, count, kind, value list and severity.
+# init.py fills {{...}} tokens, writes each {{IN:facet}} as the concepts of that facet, and drops every line
+# tagged "# facet=X" when the organisation does not use facet X. Keep one property shape on each line, and never
+# put a tagged line last in a shape.
+
+{{PREFIX}}:DocumentShape a sh:NodeShape ;
+    sh:targetClass {{PREFIX}}:Document ;
+    rdfs:label "Document shape"@en ;
+    rdfs:comment "Every note, file or register row that the organisation keeps."@en ;
+    sh:property [ sh:name "doc-title" ; sh:path dct:title ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ; sh:message "A document has one title."@en ] ;
+    sh:property [ sh:name "doc-author" ; sh:path dct:creator ; sh:minCount 1 ; sh:nodeKind sh:IRI ; sh:message "A document names at least one author (a member identifier)."@en ] ;
+    sh:property [ sh:name "doc-created" ; sh:path dct:created ; sh:minCount 1 ; sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:date ] [ sh:datatype xsd:dateTime ] ) ; sh:message "A document has one creation date or time."@en ] ;
+    sh:property [ sh:name "doc-modified" ; sh:path dct:modified ; sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:date ] [ sh:datatype xsd:dateTime ] ) ; sh:message "A document has at most one modification date or time."@en ] ;
+    sh:property [ sh:name "doc-genre" ; sh:path dct:type ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( {{IN:genre}} ) ; sh:message "A document has one genre from the genre scheme."@en ] ; # facet=genre
+    sh:property [ sh:name "doc-lifecycle" ; sh:path adms:status ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( {{IN:lifecycle}} ) ; sh:message "A document has one lifecycle state from the lifecycle scheme."@en ] ; # facet=lifecycle
+    sh:property [ sh:name "doc-provenance" ; sh:path {{PREFIX}}:authorKind ; sh:maxCount 1 ; sh:in ( {{IN:provenance}} ) ; sh:message "A document has at most one provenance value from the provenance scheme."@en ] ; # facet=provenance
+    sh:property [ sh:name "doc-sensitivity" ; sh:path dct:accessRights ; sh:maxCount 1 ; sh:in ( {{IN:sensitivity}} ) ; sh:message "A document has at most one sensitivity from the sensitivity scheme."@en ] ; # facet=sensitivity
+    sh:property [ sh:name "doc-domain" ; sh:path dct:subject ; sh:in ( {{IN:domain}} ) ; sh:severity sh:Warning ; sh:message "A domain value that is not in the vocabulary is a governance finding, not an error."@en ] ; # facet=domain
+    sh:property [ sh:name "doc-entity" ; sh:path dct:relation ; sh:in ( {{IN:entity}} ) ; sh:severity sh:Warning ; sh:message "An entity that is not in the lexicon is a governance finding, not an error."@en ] ; # facet=entity
+    sh:property [ sh:name "doc-supersedes" ; sh:path {{PREFIX}}:supersedes ; sh:nodeKind sh:IRI ; sh:message "supersedes names other documents."@en ] ;
+    sh:property [ sh:name "doc-derived-from" ; sh:path prov:wasDerivedFrom ; sh:nodeKind sh:IRI ; sh:message "derived_from names other documents."@en ] ;
+    sh:property [ sh:name "doc-language" ; sh:path dct:language ; sh:maxCount 1 ; sh:nodeKind sh:Literal ; sh:message "A document has at most one language tag."@en ] .
+
+{{PREFIX}}:ContributionShape a sh:NodeShape ;
+    sh:targetClass {{PREFIX}}:Contribution ;
+    rdfs:label "Contribution shape"@en ;
+    rdfs:comment "A create-only, attributed document that one member adds."@en ;
+    sh:property [ sh:name "contribution-author" ; sh:path prov:wasAttributedTo ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ; sh:message "A contribution is attributed to exactly one member."@en ] ;
+    sh:property [ sh:name "contribution-review" ; sh:path {{PREFIX}}:partOfReview ; sh:maxCount 1 ; sh:nodeKind sh:IRI ; sh:message "A contribution belongs to at most one review."@en ] .
+
+{{PREFIX}}:DecisionShape a sh:NodeShape ;
+    sh:targetClass {{PREFIX}}:Decision ;
+    rdfs:label "Decision shape"@en ;
+    rdfs:comment "A recorded choice, with who decided."@en ;
+    sh:property [ sh:name "decision-decided-by" ; sh:path {{PREFIX}}:decidedBy ; sh:minCount 1 ; sh:nodeKind sh:IRI ; sh:message "A decision names who decided."@en ] .
+
+{{PREFIX}}:PublicationShape a sh:NodeShape ;
+    sh:targetClass {{PREFIX}}:Publication ;
+    rdfs:label "Publication shape"@en ;
+    rdfs:comment "A document that the organisation released outside."@en ;
+    sh:property [ sh:name "publication-public" ; sh:path dct:accessRights ; sh:minCount 1 ; sh:hasValue {{PREFIX}}:sensitivity-public ; sh:message "A publication is public."@en ] ; # facet=sensitivity
+    sh:property [ sh:name "publication-issued" ; sh:path dct:issued ; sh:minCount 1 ; sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:date ] [ sh:datatype xsd:dateTime ] ) ; sh:message "A publication has one release date."@en ] .
+
+{{PREFIX}}:ReviewShape a sh:NodeShape ;
+    sh:targetClass {{PREFIX}}:Review ;
+    rdfs:label "Review shape"@en ;
+    rdfs:comment "A group review on one question (a council or an arena is one kind)."@en ;
+    sh:property [ sh:name "review-title" ; sh:path dct:title ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ; sh:message "A review has one title."@en ] ;
+    sh:property [ sh:name "review-convener" ; sh:path prov:wasAssociatedWith ; sh:minCount 1 ; sh:nodeKind sh:IRI ; sh:message "A review names who convened it."@en ] .
+
+{{PREFIX}}:CheckShape a sh:NodeShape ;
+    sh:targetClass {{PREFIX}}:Check ;
+    rdfs:label "Check shape"@en ;
+    rdfs:comment "One re-check of one finding in one review run."@en ;
+    sh:property [ sh:name "check-finding" ; sh:path {{PREFIX}}:checkOf ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ; sh:message "A check re-checks one finding."@en ] ;
+    sh:property [ sh:name "check-mark" ; sh:path {{PREFIX}}:checkStatus ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( {{IN:review-mark}} ) ; sh:message "A check gives one mark from the review-mark scheme."@en ] ; # facet=review-mark
+    sh:property [ sh:name "check-date" ; sh:path dct:date ; sh:minCount 1 ; sh:maxCount 1 ; sh:or ( [ sh:datatype xsd:date ] [ sh:datatype xsd:dateTime ] ) ; sh:message "A check has one date."@en ] ;
+    sh:property [ sh:name "check-by" ; sh:path prov:wasAssociatedWith ; sh:minCount 1 ; sh:nodeKind sh:IRI ; sh:message "A check names who checked."@en ] .

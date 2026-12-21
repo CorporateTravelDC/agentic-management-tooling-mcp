@@ -1,0 +1,15 @@
+@prefix r: <https://records.example.net/ns/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+r:panel-007 a r:Panel ; rdfs:label "Panel 007" .
+r:sub-1 a r:Submission ; rdfs:label "Panel 007 submission" ; prov:wasAttributedTo r:member-d04 ;
+    dct:created "2026-11-01T10:00:00Z"^^xsd:dateTime ; r:inPanel r:panel-007 .
+r:claim-a a r:Claim ; r:claimKey "C-1" ; rdfs:label "The help desk opens at eight." ; r:statedIn r:sub-1 .
+r:claim-b a r:Claim ; r:claimKey "C-2" ; rdfs:label "The form has five fields." ; r:statedIn r:sub-1 .
+r:chk-1 a r:Recheck ; r:recheckOf r:claim-a ; r:outcome r:outcome-ok ; dct:date "2026-11-02"^^xsd:date ; r:runLabel "run-1" .
+r:chk-2 a r:Recheck ; r:recheckOf r:claim-b ; r:outcome r:outcome-ok ; dct:date "2026-11-02"^^xsd:date ; r:runLabel "run-1" .
+r:chk-3 a r:Recheck ; r:recheckOf r:claim-a ; r:outcome r:outcome-ok ; dct:date "2026-12-02"^^xsd:date ; r:runLabel "run-2" .
+r:chk-4 a r:Recheck ; r:recheckOf r:claim-b ; r:outcome r:outcome-partly ; dct:date "2026-12-02"^^xsd:date ; r:runLabel "run-2" .

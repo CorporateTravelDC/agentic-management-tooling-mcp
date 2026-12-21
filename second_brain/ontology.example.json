@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "description": "Example ontology for a personal second brain. Every note is described along the same seven facets. Copy this file, then rename or extend the values to fit your own vault. Facet values go in each note's front matter (for example `domain: writing`); derivation and linkage are edges between notes rather than front matter values.",
+  "version": "1.1.0",
+  "description": "Example ontology for a personal second brain. Every note is described along the same seven facets. Copy this file, then rename or extend the values to fit your own vault. Facet values go in each note's front matter (for example `domain: writing`); derivation and linkage are edges between notes rather than front matter values. Version 1.1 adds values for teams and organisations, two facets (sensitivity, review-mark) and an optional `thesaurus` block per facet (preferred label, alternative labels, scope note). Every 1.0 key and value is unchanged. second_brain/ontology_pipeline/ compiles this file into a SKOS vocabulary.",
   "facets": {
     "domain": {
       "definition": "What the note is about: the area of life or work it belongs to.",
@@ -22,7 +22,75 @@
         "note": "An ordinary note written by hand.",
         "synthesis": "A roll-up or summary that draws on other notes.",
         "meeting": "Notes from a conversation or meeting.",
-        "raw-capture": "Unedited input: a quick jot, a transcript, a recorder export."
+        "raw-capture": "Unedited input: a quick jot, a transcript, a recorder export.",
+        "policy": "A rule that the organisation follows, with the owner of that rule.",
+        "procedure": "The steps to do one task.",
+        "decision-record": "One decision: the question, the options, the choice, who decided and when.",
+        "brief": "A short document that prepares a reader for one meeting, call or task.",
+        "report": "The results of a piece of work, for one question or one period.",
+        "reference": "Facts to look up, for example a list of roles, prices or terms."
+      },
+      "thesaurus": {
+        "meeting": {
+          "pref_label": "meeting note",
+          "alt_labels": [
+            "minutes",
+            "meeting minutes"
+          ],
+          "scope_note": "Put each decision from the meeting in its own decision record and link it from the note."
+        },
+        "policy": {
+          "alt_labels": [
+            "rule",
+            "standard"
+          ],
+          "scope_note": "Use for the rule itself. Use procedure for the steps that apply the rule."
+        },
+        "procedure": {
+          "alt_labels": [
+            "runbook",
+            "how-to",
+            "standard operating procedure"
+          ],
+          "scope_note": "Write each step as an instruction. One procedure covers one task."
+        },
+        "decision-record": {
+          "pref_label": "decision record",
+          "alt_labels": [
+            "decision log entry",
+            "architecture decision record",
+            "ADR"
+          ],
+          "scope_note": "Use one record for each decision. A changed decision is a new record that supersedes the old record."
+        },
+        "brief": {
+          "alt_labels": [
+            "briefing",
+            "briefing note"
+          ],
+          "scope_note": "A brief is current for one event. After the event, archive it or supersede it."
+        },
+        "report": {
+          "alt_labels": [
+            "analysis",
+            "study"
+          ],
+          "scope_note": "A report states findings. A review can check each finding again."
+        },
+        "reference": {
+          "alt_labels": [
+            "reference sheet",
+            "fact sheet"
+          ],
+          "scope_note": "A reference does not tell the reader what to do. Use procedure for steps."
+        },
+        "raw-capture": {
+          "pref_label": "raw capture",
+          "alt_labels": [
+            "jot",
+            "transcript"
+          ]
+        }
       }
     },
     "lifecycle": {
@@ -33,7 +101,44 @@
         "triaged": "Looked at and tagged, not yet filed.",
         "filed": "Moved to its home folder.",
         "synthesised": "Already rolled into a synthesis note.",
-        "archived": "Kept for the record, no longer active."
+        "archived": "Kept for the record, no longer active.",
+        "draft": "In preparation. Nobody acts on it yet.",
+        "in-review": "Complete, and named reviewers check it.",
+        "approved": "The owner approved it. It is the current version.",
+        "superseded": "A newer document replaces it. It is kept for the record."
+      },
+      "thesaurus": {
+        "draft": {
+          "alt_labels": [
+            "work in progress"
+          ],
+          "scope_note": "Output from an AI agent stays a draft until a person approves it."
+        },
+        "in-review": {
+          "pref_label": "in review",
+          "alt_labels": [
+            "under review"
+          ]
+        },
+        "approved": {
+          "alt_labels": [
+            "current",
+            "final"
+          ],
+          "scope_note": "Only a person with the owner role sets this state."
+        },
+        "superseded": {
+          "alt_labels": [
+            "replaced"
+          ],
+          "scope_note": "Link the newer document to this one with supersedes."
+        },
+        "archived": {
+          "alt_labels": [
+            "retired"
+          ],
+          "scope_note": "Keep it until its retention period ends. Then the owner decides about deletion."
+        }
       }
     },
     "provenance": {
@@ -44,14 +149,90 @@
         "agent": "Written by an AI agent or an automated job.",
         "imported": "Brought in from another tool or export.",
         "reviewed": "Machine-written, then checked by a person.",
-        "unreviewed": "Machine-written and not yet checked."
+        "unreviewed": "Machine-written and not yet checked.",
+        "team": "Written by a team or unit together; the team is the author."
+      },
+      "thesaurus": {
+        "human": {
+          "pref_label": "person",
+          "alt_labels": [
+            "human",
+            "individual"
+          ]
+        },
+        "agent": {
+          "pref_label": "AI agent",
+          "alt_labels": [
+            "agent",
+            "software agent",
+            "bot"
+          ],
+          "scope_note": "A person stays accountable. The note stays a draft until a person approves it."
+        },
+        "imported": {
+          "pref_label": "import",
+          "alt_labels": [
+            "imported",
+            "migration",
+            "backfill"
+          ]
+        },
+        "team": {
+          "alt_labels": [
+            "group",
+            "department",
+            "unit"
+          ]
+        }
+      }
+    },
+    "sensitivity": {
+      "definition": "Who may read the note.",
+      "where": "front matter `sensitivity:`",
+      "values": {
+        "public": "Anybody may read it.",
+        "internal": "Every member of the household or organisation may read it. Do not share it outside.",
+        "confidential": "Only named roles or teams may read it.",
+        "restricted": "Only named people may read it. A leak causes serious harm to a person or to the organisation."
+      },
+      "thesaurus": {
+        "public": {
+          "alt_labels": [
+            "open"
+          ]
+        },
+        "internal": {
+          "alt_labels": [
+            "staff only",
+            "members only"
+          ],
+          "scope_note": "This is the default when the key is missing."
+        },
+        "confidential": {
+          "alt_labels": [
+            "limited"
+          ]
+        },
+        "restricted": {
+          "alt_labels": [
+            "highly confidential",
+            "strictly confidential"
+          ],
+          "scope_note": "Do not give restricted content to an AI agent or an outside service unless the owner approves."
+        }
       }
     },
     "entity": {
       "definition": "The named things the note covers: people, organisations, places, projects and topics.",
       "where": "front matter `entity:` (a list) and mentions found in the text",
       "values_source": "Populated from the lexicon (see lexicon.example.json), not listed here. The link pass and the graph builder read the same lexicon.",
-      "subtypes": ["person", "org", "place", "project", "topic"]
+      "subtypes": [
+        "person",
+        "org",
+        "place",
+        "project",
+        "topic"
+      ]
     },
     "derivation": {
       "definition": "Which earlier note or decision a claim came from, stated by the author.",
@@ -70,6 +251,40 @@
         "mentions": "The note mentions a lexicon entity by name or alias.",
         "co_mentioned": "Two entities appear in the same note.",
         "precedes": "One daily note comes right before another."
+      }
+    },
+    "review-mark": {
+      "definition": "The result of one re-check of one finding in one review run.",
+      "where": "column `mark` of a review run file (second_brain/ontology_pipeline)",
+      "values": {
+        "still-true": "The re-check found that the finding is still correct.",
+        "changed": "The facts changed after the finding was written. A change is not a refutation.",
+        "could-not-recheck": "The re-check could not reach the source, or the source no longer gives the fact."
+      },
+      "thesaurus": {
+        "still-true": {
+          "pref_label": "still true",
+          "alt_labels": [
+            "confirmed",
+            "unchanged"
+          ]
+        },
+        "changed": {
+          "alt_labels": [
+            "partly changed",
+            "out of date"
+          ],
+          "scope_note": "For a partial change, mark changed and say which part changed."
+        },
+        "could-not-recheck": {
+          "pref_label": "could not re-check",
+          "alt_labels": [
+            "not re-checked",
+            "unverified",
+            "source unavailable"
+          ],
+          "scope_note": "This mark says nothing about the truth of the finding. Try again in the next run."
+        }
       }
     }
   }

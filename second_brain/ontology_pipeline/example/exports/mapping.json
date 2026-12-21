@@ -1,0 +1,18 @@
+{
+  "records": "items",
+  "id": "uid",
+  "fields": {
+    "title": "name",
+    "author": "owner.handle",
+    "created": "meta.created_at",
+    "domain": "labels[]",
+    "genre": "doc_type",
+    "lifecycle": "state"
+  },
+  "links": {"derived_from": "parent_uid"},
+  "defaults": {"provenance": "imported", "sensitivity": "internal"},
+  "values": {
+    "genre": {"Price list": "reference", "Meeting notes": "meeting"},
+    "lifecycle": {"Live": "approved", "Draft": "draft"}
+  }
+}

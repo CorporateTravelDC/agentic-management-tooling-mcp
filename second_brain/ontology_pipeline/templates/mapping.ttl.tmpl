@@ -1,0 +1,27 @@
+# second_brain/ontology_pipeline/templates/mapping.ttl.tmpl -- the front-matter crosswalk (stage 2).
+# Each front-matter key (or review-run column) is one rdf:Property that is a sub-property of the standard
+# property it means. The knowledge-graph builder writes the standard property. init.py fills the {{...}} tokens.
+
+{{PREFIX}}:fm-title a rdf:Property ; rdfs:label "title" ; rdfs:subPropertyOf dct:title .
+{{PREFIX}}:fm-author a rdf:Property ; rdfs:label "author" ; rdfs:subPropertyOf dct:creator , prov:wasAttributedTo ; rdfs:comment "Alias: creator. author_kind (human, agent) sets the agent class when provenance is missing."@en .
+{{PREFIX}}:fm-created a rdf:Property ; rdfs:label "created" ; rdfs:subPropertyOf dct:created ; rdfs:comment "Alias: date."@en .
+{{PREFIX}}:fm-modified a rdf:Property ; rdfs:label "modified" ; rdfs:subPropertyOf dct:modified .
+{{PREFIX}}:fm-published a rdf:Property ; rdfs:label "published" ; rdfs:subPropertyOf dct:issued .
+{{PREFIX}}:fm-domain a rdf:Property ; rdfs:label "domain" ; rdfs:subPropertyOf dct:subject ; rdfs:comment "Alias: subject. Values are concepts of the domain scheme."@en .
+{{PREFIX}}:fm-genre a rdf:Property ; rdfs:label "genre" ; rdfs:subPropertyOf dct:type .
+{{PREFIX}}:fm-lifecycle a rdf:Property ; rdfs:label "lifecycle" ; rdfs:subPropertyOf adms:status ; rdfs:comment "Alias: status."@en .
+{{PREFIX}}:fm-provenance a rdf:Property ; rdfs:label "provenance" ; rdfs:subPropertyOf {{PREFIX}}:authorKind .
+{{PREFIX}}:fm-sensitivity a rdf:Property ; rdfs:label "sensitivity" ; rdfs:subPropertyOf dct:accessRights .
+{{PREFIX}}:fm-entity a rdf:Property ; rdfs:label "entity" ; rdfs:subPropertyOf dct:relation .
+{{PREFIX}}:fm-source a rdf:Property ; rdfs:label "source" ; rdfs:subPropertyOf dct:source .
+{{PREFIX}}:fm-supersedes a rdf:Property ; rdfs:label "supersedes" ; rdfs:subPropertyOf {{PREFIX}}:supersedes .
+{{PREFIX}}:fm-derived_from a rdf:Property ; rdfs:label "derived_from" ; rdfs:subPropertyOf prov:wasDerivedFrom .
+{{PREFIX}}:fm-review a rdf:Property ; rdfs:label "review" ; rdfs:subPropertyOf {{PREFIX}}:partOfReview .
+{{PREFIX}}:fm-decided_by a rdf:Property ; rdfs:label "decided_by" ; rdfs:subPropertyOf {{PREFIX}}:decidedBy .
+{{PREFIX}}:fm-team a rdf:Property ; rdfs:label "team" ; rdfs:comment "The author is a member of this team (org:memberOf on the author agent)."@en .
+{{PREFIX}}:fm-language a rdf:Property ; rdfs:label "language" ; rdfs:subPropertyOf dct:language .
+{{PREFIX}}:fm-id a rdf:Property ; rdfs:label "id" ; rdfs:subPropertyOf dct:identifier .
+{{PREFIX}}:fm-mark a rdf:Property ; rdfs:label "mark" ; rdfs:subPropertyOf {{PREFIX}}:checkStatus ; rdfs:comment "Review run column."@en .
+{{PREFIX}}:fm-finding a rdf:Property ; rdfs:label "finding" ; rdfs:subPropertyOf {{PREFIX}}:checkOf ; rdfs:comment "Review run column."@en .
+{{PREFIX}}:fm-checked_on a rdf:Property ; rdfs:label "checked_on" ; rdfs:subPropertyOf dct:date ; rdfs:comment "Review run column."@en .
+{{PREFIX}}:fm-checked_by a rdf:Property ; rdfs:label "checked_by" ; rdfs:subPropertyOf prov:wasAssociatedWith ; rdfs:comment "Review run column."@en .

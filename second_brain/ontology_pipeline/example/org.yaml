@@ -1,0 +1,84 @@
+# org.yaml -- the one file that makes this second brain an organisation's own.
+# Configuration, not code: edit this file, then run init. The example is a fictional organisation.
+# Never put a secret, a password or a personal address in this file.
+
+organisation:
+  name: Example Organisation
+  homepage: https://example.org/
+  # A role, never a personal name or address.
+  contact_role: curator
+
+namespace:
+  # Every IRI that the organisation mints starts with this base. It must end with "/" or "#".
+  # Use a domain that the organisation controls. The IRIs do not need to resolve on the web.
+  base: https://example.org/ns/kb/
+  prefix: ex
+
+# Language tags (BCP 47). The first is the default for glossary labels.
+languages: [en-GB]
+
+# The facets to use, from the starter set:
+#   domain, genre, lifecycle, provenance, sensitivity, review-mark, entity
+# genre, lifecycle and review-mark are required. entity needs a lexicon.
+facets: [domain, genre, lifecycle, provenance, sensitivity, review-mark, entity]
+
+# The facet values and definitions (the package file by default; copy it to change values).
+ontology: ../../ontology.example.json
+# The organisation's own terms. They fill the domain facet (domain_source: glossary, ontology or both).
+glossary: glossary.csv
+domain_source: glossary
+# Named entities (people, organisations, places, projects, topics).
+lexicon: ../../lexicon.example.json
+
+# Version of the vocabulary, the schema and the ontology. Change it at each reviewed release.
+version: 0.1.0
+# The release date of this version (YYYY-MM-DD, UTC). The tools never read the clock for it.
+version_date: 2026-12-21
+
+validation:
+  # none = report only (the default). all = every Violation blocks. A list = only those rule ids block.
+  blocking: none
+  # Optional: the date the schema started. Older records are "legacy" in the backtest.
+  # schema_since: 2026-09-01
+  # Clean days in a row before the shadow report calls a rule READY.
+  ready_days: 3
+
+review:
+  # Not "set and forget". An overdue review is itself a finding.
+  vocabulary_days: 90
+  schema_days: 90
+  ontology_days: 180
+  stale_note_days: 365
+
+retention:
+  # 0 = keep. A positive number = days after "archived" before the owner is asked about deletion.
+  archived_days: 0
+  draft_days: 180
+
+storage:
+  # Relative to this file. Plain folders on a disk that the organisation controls.
+  build: build/
+  kg: kg/
+  reviews: reviews/
+  shadow: shadow/
+
+# Sources. Each adapter is optional and read-only against its source.
+adapters:
+  markdown:
+    enabled: true
+    path: notes/
+  csv_register:
+    enabled: true
+    path: registers/decisions.csv
+  obsidian:
+    enabled: false
+    path: obsidian-vault/
+    flat_tags: domain
+  export_json:
+    enabled: false
+    path: exports/
+    mapping: exports/mapping.json
+  rdf_export:
+    enabled: false
+    path: rdf-export/
+    mapping: rdf-export/mapping.json

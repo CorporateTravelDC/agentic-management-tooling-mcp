@@ -1,0 +1,34 @@
+<div class="wrap">
+<header>
+  <div class="kick" id="kick"></div>
+  <h1 id="heading"></h1>
+  <p class="lede">One controlled vocabulary runs over both publications, and one clustering over all their posts. A shared cluster is a subject both cover. The other two lists are the subjects only one of them covers. That replaces "readers of one also read the other" with "both think about this, and only one covers that".</p>
+</header>
+<div class="cmp">
+  <section class="panel"><h2>Both cover</h2><ul class="cmplist" id="shared"></ul></section>
+  <section class="panel"><h2 id="ha"></h2><ul class="cmplist" id="onlya"></ul></section>
+  <section class="panel"><h2 id="hb"></h2><ul class="cmplist" id="onlyb"></ul></section>
+</div>
+</div>
+<style>.cmp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}@media (max-width:820px){.cmp{grid-template-columns:1fr}}
+.cmplist{list-style:none;margin:0;padding:0;display:grid;gap:8px}.cmplist li{border-top:1px solid var(--line);padding-top:8px}
+.cmplist b{font-family:var(--display);font-weight:500}.cmplist span{display:block;font-size:12.5px;color:var(--muted)}</style>
+<script id="cmp-data" type="application/json">__DATA__</script>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById("cmp-data").textContent);
+  function el(t, txt) { var e = document.createElement(t); if (txt != null) e.textContent = txt; return e; }
+  document.getElementById("kick").textContent = "Concept atlas · comparison" + (D.built ? " · built " + D.built : "");
+  document.getElementById("heading").textContent = D.a.name + " and " + D.b.name;
+  document.getElementById("ha").textContent = "Only " + D.a.name;
+  document.getElementById("hb").textContent = "Only " + D.b.name;
+  var by = {}; D.clusters.forEach(function (c) { by[c.name] = c; });
+  function fill(id, names) {
+    var ul = document.getElementById(id);
+    if (!names.length) { ul.appendChild(el("li", "None.")); return; }
+    names.forEach(function (n) { var c = by[n], li = el("li"); li.appendChild(el("b", n));
+      li.appendChild(el("span", c.a + " posts in " + D.a.name + " · " + c.b + " in " + D.b.name + " · " + c.labels.slice(0, 5).join(", "))); ul.appendChild(li); });
+  }
+  fill("shared", D.shared); fill("onlya", D.only_a); fill("onlyb", D.only_b);
+})();
+</script>

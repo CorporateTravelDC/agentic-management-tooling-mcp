@@ -1,0 +1,151 @@
+<div class="wrap">
+<header>
+  <div class="kick" id="kick"></div>
+  <h1 id="heading"></h1>
+  <p class="lede">A recommendation list tells you who reads a publication. This map tells you what the publication thinks about. Each dot is a concept from its controlled vocabulary. Concepts that share posts pull together into clusters. Pick a cluster, or tap a dot, to see the posts behind it.</p>
+  <nav class="publinks" id="publinks" aria-label="Where to read"></nav>
+  <div class="stats" id="stats"></div>
+</header>
+
+<div class="main">
+  <div class="map"><canvas id="map" width="960" height="720" aria-label="Concept map: dots are concepts, colours are clusters"></canvas>
+    <div class="maphint">Tap a dot or a cluster</div></div>
+  <div class="side">
+    <div class="clist" id="clusters" role="group" aria-label="Concept clusters"></div>
+  </div>
+</div>
+
+<section class="panel" id="detail" aria-live="polite">
+  <h2 id="dtitle">Every placed post</h2>
+  <p class="gain" id="dgain"></p>
+  <button type="button" class="reset" id="reset" hidden>Show every cluster</button>
+  <ul class="posts" id="plist"></ul>
+</section>
+
+<section class="panel">
+  <h2>How the map is built</h2>
+  <p class="gain">Five stages, in the order of the Ontology Pipeline (Jessica Talisman): a controlled vocabulary comes before any graph. The counts are this build's.</p>
+  <ol class="pipe" id="pipe"></ol>
+  <p class="note" id="method"></p>
+</section>
+
+<section class="panel">
+  <h2>Vocabulary gaps</h2>
+  <p class="gain">These posts use none of the vocabulary often enough to place. Each one is either a new concept the vocabulary lacks, or a post that needs a tag. This is the to-do list for the next build.</p>
+  <ul class="gaps" id="gaps"></ul>
+</section>
+</div>
+<script id="atlas-data" type="application/json">__DATA__</script>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById("atlas-data").textContent);
+  var P = D.posts, C = D.clusters, css = getComputedStyle(document.documentElement);
+  function col(i) { return css.getPropertyValue("--c" + (i < 8 ? i : 7)).trim() || "#888"; }
+  function el(t, cls, txt) { var e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  function safe(u) { return typeof u === "string" && u.indexOf("https://") === 0 ? u : ""; }
+  function link(text, url, cls) { var u = safe(url); if (!u) return el("span", cls, text); var a = el("a", cls, text); a.href = u; a.target = "_blank"; a.rel = "noopener"; return a; }
+  var name = D.publication.name || "this publication";
+  document.getElementById("kick").textContent = "Concept atlas" + (D.built ? " · built " + D.built : "") + " from published posts only";
+  document.getElementById("heading").textContent = "What you gain from " + name;
+  document.getElementById("method").textContent = "A dashed tag is inferred: the post had no tag, and its text uses that vocabulary term at least " +
+    D.params.infer_min + " times. Solid tags are the author's own. A tag joins the vocabulary when " + D.params.min_count +
+    " or more posts carry it. Clusters come from weighted co-occurrence (Jaccard " + D.params.minj + " or more) and label propagation, so the same archive always gives the same map.";
+  var cOf = {}; C.forEach(function (c, i) { c.labels.forEach(function (l) { cOf[l] = i; }); });
+  var placed = P.filter(function (p) { return p.labels.length; });
+  var pl = document.getElementById("publinks");
+  D.publication.links.forEach(function (l) { if (safe(l.url)) pl.appendChild(link(l.label, l.url)); });
+  var st = document.getElementById("stats"), S = D.stats;
+  [[S.posts, "published posts"], [S.concepts, "concepts"], [S.clusters, "clusters"], [S.placed, "posts placed"], [S.gaps, "vocabulary gaps"]]
+    .forEach(function (s) { var d = el("div"); d.appendChild(el("b", "", String(s[0]))); d.appendChild(document.createTextNode(" " + s[1])); st.appendChild(d); });
+  [["1 · Collect", S.posts, "published posts. Drafts are never read."],
+   ["2 · Vocabulary", S.concepts, "terms kept: author tags, case-folded and merged with their synonyms."],
+   ["3 · Infer", S.inferred, "untagged posts placed by the terms their own text uses."],
+   ["4 · Relate", S.pairs, "concept pairs that share at least one post."],
+   ["5 · Cluster", S.clusters, "clusters, each named after its most-used concept."]].forEach(function (s) {
+     var li = el("li"); li.appendChild(el("span", "st", s[0])); li.appendChild(el("span", "v", String(s[1]))); li.appendChild(el("p", "", s[2])); document.getElementById("pipe").appendChild(li); });
+  P.filter(function (p) { return !p.labels.length; }).forEach(function (p) { var li = el("li"); li.appendChild(link(p.title, p.site)); document.getElementById("gaps").appendChild(li); });
+  var sel = null, focusConcept = null, btns = [];
+  C.forEach(function (c, i) {
+    var b = el("button", "cl"); b.type = "button"; b.setAttribute("aria-pressed", "false");
+    var sw = el("span", "sw"); sw.style.background = col(i); b.appendChild(sw);
+    var mid = el("div"); mid.appendChild(el("h3", "", c.name)); mid.appendChild(el("p", "", c.labels.slice(0, 6).join(" · ") + (c.labels.length > 6 ? " · +" + (c.labels.length - 6) : ""))); b.appendChild(mid);
+    b.appendChild(el("span", "n", c.posts.length + " posts"));
+    b.addEventListener("click", function () { choose(sel === i ? null : i, null); });
+    btns.push(b); document.getElementById("clusters").appendChild(b);
+  });
+  document.getElementById("reset").addEventListener("click", function () { choose(null, null); });
+  function gainText(i, concept) {
+    if (concept) return "Posts that carry the concept “" + concept + "”.";
+    if (i == null) return "Every post the map can place, newest first. Pick a cluster to narrow it.";
+    var c = C[i], ser = {};
+    c.posts.forEach(function (k) { (P[k].series || []).forEach(function (s) { ser[s] = (ser[s] || 0) + 1; }); });
+    var top = Object.keys(ser).sort(function (a, b) { return ser[b] - ser[a]; }).slice(0, 3);
+    return "What you gain: " + c.posts.length + " posts on " + c.labels.slice(0, 4).join(", ") + (c.labels.length > 4 ? " and more" : "") + "." +
+      (top.length ? " Most of it runs in " + top.join(", ") + "." : "");
+  }
+  function renderPosts(list) {
+    var ul = document.getElementById("plist"); ul.textContent = "";
+    list.sort(function (a, b) { return (b.date || "").localeCompare(a.date || ""); }).forEach(function (p) {
+      var li = el("li"); var t = el("div", "t"); t.appendChild(link(p.title, p.site || ((p.syndication || [])[0] || {}).url)); li.appendChild(t);
+      if (p.sub) li.appendChild(el("div", "m", p.sub));
+      var m = el("div", "m"); m.appendChild(el("span", "", (p.date || "") + " · " + Math.max(1, Math.round(p.words / 230)) + " min"));
+      if (safe(p.site)) m.appendChild(link("Read", p.site));
+      (p.syndication || []).forEach(function (s) { if (safe(s.url)) m.appendChild(link(s.site || "Elsewhere", s.url)); });
+      p.labels.forEach(function (l) { var s = el("span", "tag" + (p.inferred.indexOf(l) >= 0 ? " inf" : ""), l); s.style.borderColor = col(cOf[l]); m.appendChild(s); });
+      li.appendChild(m);
+      if (p.sources && p.sources.length) li.appendChild(el("div", "src", "Sources cited: " + p.sources.slice(0, 8).join(" · ") + (p.sources.length > 8 ? " · +" + (p.sources.length - 8) : "")));
+      ul.appendChild(li);
+    });
+  }
+  function choose(i, concept) {
+    sel = i; focusConcept = concept;
+    btns.forEach(function (b, k) { b.setAttribute("aria-pressed", k === i ? "true" : "false"); });
+    document.getElementById("reset").hidden = i == null && !concept;
+    document.getElementById("dtitle").textContent = concept ? concept : (i == null ? "Every placed post" : C[i].name);
+    document.getElementById("dgain").textContent = gainText(i, concept);
+    var list = concept ? P.filter(function (p) { return p.labels.indexOf(concept) >= 0; })
+             : i == null ? placed.slice() : C[i].posts.map(function (k) { return P[k]; });
+    renderPosts(list); draw();
+  }
+  var cv = document.getElementById("map"), cx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  var N = Object.keys(cOf).map(function (l, k) {
+    var ci = cOf[l], a = ci / Math.max(1, C.length) * Math.PI * 2, r = 0.28 * Math.min(W, H);
+    return { l: l, c: ci, n: D.counts[l] || 1, x: W / 2 + Math.cos(a) * r + (k % 7) * 6, y: H / 2 + Math.sin(a) * r + (k % 5) * 6, vx: 0, vy: 0 }; });
+  var idx = {}; N.forEach(function (n, k) { idx[n.l] = k; });
+  var E = D.edges.filter(function (e) { return idx[e[0]] != null && idx[e[1]] != null; });
+  function rad(n) { return 5 + Math.sqrt(n.n) * 3.2; }
+  for (var it = 0; it < 420; it++) {
+    for (var a = 0; a < N.length; a++) for (var b = a + 1; b < N.length; b++) {
+      var dx = N[b].x - N[a].x, dy = N[b].y - N[a].y, d2 = dx * dx + dy * dy + 0.01, f = 2600 / d2;
+      var d = Math.sqrt(d2); dx /= d; dy /= d; N[a].vx -= dx * f; N[a].vy -= dy * f; N[b].vx += dx * f; N[b].vy += dy * f; }
+    E.forEach(function (e) { var p = N[idx[e[0]]], q = N[idx[e[1]]], dx = q.x - p.x, dy = q.y - p.y, d = Math.sqrt(dx * dx + dy * dy) + 0.01;
+      var same = p.c === q.c, k = (same ? 0.012 : 0.003) * Math.min(e[2], 6), rest = same ? 60 : 150, f = (d - rest) * k;
+      dx /= d; dy /= d; p.vx += dx * f; p.vy += dy * f; q.vx -= dx * f; q.vy -= dy * f; });
+    N.forEach(function (n) { n.vx += (W / 2 - n.x) * 0.004; n.vy += (H / 2 - n.y) * 0.004; n.vx *= 0.82; n.vy *= 0.82; n.x += n.vx; n.y += n.vy;
+      var r = rad(n) + 4; n.x = Math.max(r, Math.min(W - r, n.x)); n.y = Math.max(r + 8, Math.min(H - r, n.y)); });
+  }
+  function active(n) { return focusConcept ? n.l === focusConcept : (sel == null || n.c === sel); }
+  function draw() {
+    var ink = css.getPropertyValue("--ink").trim(), line = css.getPropertyValue("--line").trim();
+    cx.clearRect(0, 0, W, H);
+    E.forEach(function (e) { var p = N[idx[e[0]]], q = N[idx[e[1]]], on = active(p) && active(q);
+      cx.strokeStyle = on && sel != null && p.c === q.c ? col(p.c) : line; cx.globalAlpha = on ? 0.55 : 0.15; cx.lineWidth = Math.min(e[2], 6) * 0.7;
+      cx.beginPath(); cx.moveTo(p.x, p.y); cx.lineTo(q.x, q.y); cx.stroke(); });
+    cx.globalAlpha = 1;
+    N.forEach(function (n) { cx.globalAlpha = active(n) ? 1 : 0.22; cx.fillStyle = col(n.c); cx.beginPath(); cx.arc(n.x, n.y, rad(n), 0, Math.PI * 2); cx.fill(); });
+    cx.font = "500 15px 'IBM Plex Sans', system-ui, sans-serif"; cx.textAlign = "center"; cx.fillStyle = ink;
+    N.forEach(function (n) { var on = active(n); if (!on && n.n < 6) return; if (sel == null && !focusConcept && n.n < 3) return;
+      cx.globalAlpha = on ? 1 : 0.35; cx.fillText(n.l, n.x, n.y - rad(n) - 5); });
+    cx.globalAlpha = 1;
+  }
+  cv.addEventListener("click", function (ev) {
+    var r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) * W / r.width, y = (ev.clientY - r.top) * H / r.height, best = null, bd = 1e9;
+    N.forEach(function (n) { var d = Math.hypot(n.x - x, n.y - y); if (d < rad(n) + 14 && d < bd) { bd = d; best = n; } });
+    if (best) choose(best.c, best.l); else choose(null, null);
+  });
+  function retheme() { css = getComputedStyle(document.documentElement); draw(); }
+  var mq = window.matchMedia("(prefers-color-scheme: dark)"); if (mq.addEventListener) mq.addEventListener("change", retheme);
+  new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  choose(null, null);
+})();
+</script>

@@ -274,6 +274,59 @@ here: standard library only, plain files, create-only writes, synthetic tests.
 facets (`sensitivity`, `review-mark`) and an optional `thesaurus` block per facet.
 Every 1.0 key and value is unchanged.
 
+## atlas/: what a reader gains from a publication
+
+A recommendation list tells a reader who else reads a publication. It does not tell
+the reader what the publication thinks about. `atlas/` shows that. It reads what a
+publication has published, a folder of Markdown posts with front matter or an RSS or
+Atom feed, and draws its concept clusters on one page.
+
+It runs five stages, in the order of the Ontology Pipeline (Jessica Talisman,
+"Ontology", Intentional Arrangement). A controlled vocabulary comes before any graph:
+
+1. **Collect.** Read the published posts only. A post with `draft: true` is skipped.
+2. **Vocabulary.** Take the author's tags. Fold the case, merge synonyms with an alias
+   table and drop the format words (for example "weekly recap"). Keep a term when at
+   least `min_count` posts carry it.
+3. **Infer.** Give an untagged post the terms its own text uses at least `infer_min`
+   times. The page shows these tags dashed, so a reader can see which tags the author
+   gave and which the vocabulary gave.
+4. **Relate.** Count the concept pairs that share posts, weighted by Jaccard overlap.
+5. **Cluster.** Pull concepts together with weighted label propagation, over the pairs
+   at or above `minj`. The order is fixed, so one archive always gives one map. Each
+   cluster takes the name of its most-used concept.
+
+The posts that no term places are listed as vocabulary gaps: tag them, or add a term.
+
+```sh
+python -m second_brain.atlas build --markdown ~/blog/_posts --config my-atlas.json --out ~/atlas-out
+python -m second_brain.atlas build --feed https://blog.example.org/feed.xml --config my-atlas.json --out ~/atlas-out
+python -m second_brain.atlas compare --a-markdown ~/blog/_posts --b-feed other.xml \
+    --a-name "Ours" --b-name "Theirs" --config my-atlas.json --out ~/atlas-out
+```
+
+Copy [atlas/atlas.example.json](atlas/atlas.example.json) to start a config. It holds the
+publication's name and links, the alias table, the drop list, the three thresholds and
+`site_base` / `site_suffix` (each post's link is `site_base` + slug + suffix). A post can
+list its other copies in front matter. `substack_url` is read as one of them:
+
+```yaml
+syndication:
+  - site: Social
+    url: https://social.example.com/post/example
+  - "Newsletter | https://newsletter.example.net/p/example"
+```
+
+`compare` runs one vocabulary and one clustering over two publications. It lists the
+clusters both cover, and the clusters only one of them covers.
+
+The output is `atlas.json` and `atlas.html` (or `compare.json` and `compare.html`).
+**Both are public-safe by design.** They hold only what the published posts already
+show: titles, dates, tags, links and the hosts of the sources a post cites. They never
+hold a file name, a folder or a vault path. The tool refuses to write output that looks
+like it holds one (exit 3), and it refuses an output folder inside the source folder.
+The page links only https URLs, loads no outside script and sets every value as text.
+
 ## Skills
 
 `skills/second-brain-remember/` and `skills/second-brain-reconcile/` are agent
@@ -283,7 +336,7 @@ skills (a `SKILL.md` each) that call the modules above. See
 ## Tests
 
 ```sh
-python -m pytest tests/test_second_brain.py tests/test_ontology_pipeline.py
+python -m pytest tests/test_second_brain.py tests/test_ontology_pipeline.py tests/test_atlas.py
 ```
 
 All tests use small synthetic vaults in a temporary folder.

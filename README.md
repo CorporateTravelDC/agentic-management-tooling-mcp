@@ -341,6 +341,7 @@ New here? Read the walk-through first: [second_brain/EXPLAINER.md](second_brain/
 | [`link_pass.py`](second_brain/link_pass.py) | Entity hub notes and a marked link footer; dry run by default, idempotent. |
 | [`reconcile.py`](second_brain/reconcile.py) | The scheduler pass: due and overdue tasks, new inbox notes, missing provenance, rolled into a new dated note. Optional model summary. |
 | [`ontology.example.json`](second_brain/ontology.example.json), [`lexicon.example.json`](second_brain/lexicon.example.json) | Seven facets and a starter entity list to copy and edit. |
+| [`atlas/`](second_brain/atlas/) | What a reader gains from a publication: concept clusters from its published posts (Markdown or RSS / Atom), with every post's links, vocabulary gaps and a two-publication compare. Public-safe output. |
 | [`schedule/`](second_brain/schedule/) | Example user timer (pick your own time) and a cron line. |
 | [`nextcloud/`](second_brain/nextcloud/) | Example Nextcloud container, Obsidian on the synced folder, dated backups as a journal. |
 | [`skills/`](second_brain/skills/) | `second-brain-remember` and `second-brain-reconcile` agent skills. |

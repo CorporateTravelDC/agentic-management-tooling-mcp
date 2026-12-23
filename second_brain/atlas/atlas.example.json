@@ -1,0 +1,21 @@
+{
+  "publication": {
+    "name": "The Example Ledger",
+    "links": [
+      {"label": "Blog", "url": "https://blog.example.org/"},
+      {"label": "Newsletter", "url": "https://newsletter.example.net/"}
+    ]
+  },
+  "site_base": "https://blog.example.org/",
+  "site_suffix": ".html",
+  "aliases": {
+    "self-hosted": "Self-hosting",
+    "self hosting": "Self-hosting",
+    "ai governance": "AI governance",
+    "governing ai": "AI governance"
+  },
+  "drop": ["weekly recap", "news brief"],
+  "min_count": 2,
+  "infer_min": 2,
+  "minj": 0.2
+}

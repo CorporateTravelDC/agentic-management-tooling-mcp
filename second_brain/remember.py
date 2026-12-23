@@ -41,7 +41,20 @@ def _quote(value: str) -> str:
 
 def render_note(text, author, kind, source, at, domain=None, genre=None, provenance=None, title=None) -> str:
     lines = ["---"]
-    if title:
+    generated = False
+    if not (title or "").strip():
+        # Every note has a title: derived from the text (heading, first sentence), draft.<genre>.<stamp> last.
+        # It is marked title_generated so it can be found and renamed. The text itself is never changed.
+        from . import frontmatter
+        try:
+            stamp = datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        except (TypeError, ValueError):
+            stamp = None
+        derived, _ = frontmatter.derive_title(text, task=genre or "raw-capture", now=stamp)
+        lines.append(f"title: {_quote(derived)}")
+        lines.append("title_generated: true")
+        generated = True
+    else:
         lines.append(f"title: {_quote(title)}")
     lines += [
         f"created: {at}",
@@ -56,7 +69,7 @@ def render_note(text, author, kind, source, at, domain=None, genre=None, provena
     lines.append(f"genre: {genre or 'raw-capture'}")
     lines.append("---")
     body = text.rstrip("\n") + "\n"
-    head = f"# {title}\n\n" if title else ""
+    head = f"# {title}\n\n" if (title and not generated) else ""
     return "\n".join(lines) + "\n\n" + head + body
 
 

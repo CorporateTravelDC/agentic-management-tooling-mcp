@@ -269,3 +269,17 @@ def test_reconcile_summarize_cmd_and_fallback(tmp_path, state):
     assert "Skipped: the summary command failed (exit 3)" in p2.read_text()
     rows = list(csv.DictReader(open(state / "runs.csv", encoding="utf-8")))
     assert [r["status"] for r in rows] == ["ok", "fallback"]
+
+
+def test_remember_without_a_title_derives_one(tmp_path):
+    """Every note has a title: derived from the text, marked title_generated; the text is unchanged."""
+    now = datetime(2027, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    p = remember.remember(tmp_path, "Buy seeds for the plot. Then water them.", "sample-agent", "agent", now=now)
+    text = p.read_text(encoding="utf-8")
+    assert 'title: "Buy seeds for the plot"' in text and "title_generated: true" in text
+    assert text.rstrip().endswith("Buy seeds for the plot. Then water them.")
+    p2 = remember.remember(tmp_path, "| only | a table |", "sample-agent", "agent", now=now)
+    assert 'title: "draft.raw-capture.20270102T030405Z"' in p2.read_text(encoding="utf-8")
+    p3 = remember.remember(tmp_path, "Body text.", "sample-agent", "agent", now=now, title="Given title")
+    t3 = p3.read_text(encoding="utf-8")
+    assert 'title: "Given title"' in t3 and "title_generated" not in t3 and "# Given title" in t3

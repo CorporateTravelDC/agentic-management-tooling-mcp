@@ -57,6 +57,7 @@ intelligence/     Structured analysis from export files and derived data.
 
 gig_mobility/     Gig-platform export normalization and analysis.
                   Uber, Lyft, DoorDash, Grubhub and generic CSV/JSON exports.
+                  Upload per app and per SDK from phone exports (sdk_traffic).
                   Geographic primitives via Maidenhead grid.
 
 second_brain/     Governed second brain: Markdown vault (Obsidian + Nextcloud),
@@ -179,7 +180,7 @@ Tests: `tests/test_doc_refresh_audit.py`, `tests/test_adversarial_review.py`, `t
 
 ---
 
-## Tools (68 registered: 65 always-on + 3 LinkedIn; 8 more declared behind unimplemented intelligence modules; the 2 link-capacity tools and the 20 adversarial-assurance tools are new)
+## Tools (69 registered: 66 always-on + 3 LinkedIn; 8 more declared behind unimplemented intelligence modules; the 2 link-capacity tools and the 20 adversarial-assurance tools are new)
 
 The count is taken from the server's tool registry, not from this file (the previous
 "54 total" here did not match the registry: a doc-drift finding of exactly the kind the
@@ -287,7 +288,7 @@ design.
 | `coverage_gap_analysis` | Identifies coverage gaps in high-mobility areas. |
 | `coverage_provider_comparison` | Compares carrier coverage quality by neighborhood. |
 
-### gig_mobility/ -- 12 tools
+### gig_mobility/ -- 13 tools
 
 Export normalization and demand analysis for gig platforms. Privacy-preserving
 by design -- restaurant identity is discarded, location is Maidenhead-binned,
@@ -307,6 +308,89 @@ no PII surfaces in output.
 | `maidenhead_to_bbox` | Returns bounding box for a Maidenhead square. |
 | `latlon_to_utm` | Converts coordinates to UTM. |
 | `reverse_geocode` | Returns neighborhood, postcode, city for a lat/lon via Nominatim. |
+| `sdk_traffic_report` | Upload per app, SDK and hour from phone exports: sustained, trickle, background, shared-cloud, no-hostname and cover-traffic flags. |
+
+#### SDK upload monitor (`gig_mobility/sdk_traffic.py`)
+
+This tool answers one question: which app sent how much, to whom, when, and while closed?
+
+A gig app can send data slowly, at times when the app is closed. It can hide that data in normal traffic to
+large shared services, such as video, streaming and large clouds. The tool attributes upload in two ways:
+
+- By app, from the phone (PCAPdroid or `dumpsys netstats`).
+- By SDK or destination owner, from host names (`gig_mobility/data/sdk_map.json`).
+
+A destination on a shared cloud or CDN gets `shared: true`. The tool does not give it to one owner, because a
+host name on a shared cloud does not prove who runs the service.
+
+**Get the inputs from a stock phone (no root):**
+
+1. PCAPdroid. Install it, start a capture (it uses a local VPN, so it needs no root), and use the app. Then export
+   the connections as CSV. The CSV gives the app, the host name (DNS, SNI or HTTP host), the bytes sent and
+   received, and the first and last time for each connection.
+2. `dumpsys` with USB debugging. Turn on Developer options and USB debugging, connect the phone, and run:
+
+   ```
+   adb shell dumpsys netstats detail > netstats.txt
+   adb shell dumpsys package > package.txt
+   ```
+
+   This gives the totals for each app, split by background and foreground and by Wi-Fi and mobile. It has no
+   host names.
+3. Optional, on your home network: a DNS query log (`time,client,domain,answer`) and a byte counter CSV for each
+   device (`time,client,dest_ip,bytes_up,bytes_down`). This gives totals for each device and SDK, but no app.
+
+```python
+from gig_mobility.sdk_traffic import sdk_traffic_report, sdk_traffic_markdown
+
+rep = sdk_traffic_report(paths=["connections.csv", "netstats.txt", "package.txt"],
+                         local_zone="Europe/London")
+print(sdk_traffic_markdown(rep))
+```
+
+The tool finds the format of each file from its content. Every column is optional. The report gives:
+
+- Bytes up and down for each app, SDK and hour (UTC, with local labels through `zoneinfo` when you give a zone).
+- Sustained upload: an hour with upload at or above a threshold (default 2 MiB) and more up than down, and runs
+  of such hours.
+- Trickle minutes: the minutes in a day with any upload (this needs minute data).
+- Upload while the app was in the background (netstats `set=DEFAULT`, or a flow CSV with a state column).
+- The daily up/down ratio, the share of upload that went to shared clouds, and no-hostname uploads (an IP
+  address with no host name: a hard-coded address or a DNS bypass).
+- A cover-traffic note: an upload to a shared cloud in the same hour as a heavy video or streaming download on
+  the same device.
+
+All thresholds are parameters. Add your own first-party domains with `extra_map`; do not edit the shipped map
+for one app. Each entry in the shipped map has a source URL (the vendor's own page about the hosts its SDK uses)
+or `"source": "unverified"`.
+
+**Limits:**
+
+- The tool never reads encrypted content. It uses byte counts, times and host names only.
+- Shared clouds cannot be attributed by host name alone.
+- The host name (SNI) can disappear when Encrypted Client Hello is used. Those flows show as no-hostname or
+  unattributed.
+- netstats has no host names. Its buckets can be longer than one hour, so an hourly flag from netstats is an
+  estimate.
+- The tool keeps counts only. It strips the path and the query string from every host field, and it never
+  stores a payload or a user identifier. A DNS client address becomes a device label.
+- TrackerControl can export a CSV, but its columns are not documented. The tool reads such a file only if its
+  header matches the column alias table in the module. Otherwise the report lists the file as skipped.
+
+**Exodus Privacy trackers.** This repository does not ship the Exodus tracker list. To use it, download the
+JSON that the Exodus API endpoint `GET /api/trackers` returns (its API documentation says that this needs an API
+key), and pass the file as `exodus=` (or call `import_exodus(path)`). The tool reads its `network_signature`
+patterns at run time. The Exodus repository states that the database is under the Open Database License
+(ODbL 1.0) and its contents under the Database Contents License (DbCL 1.0). Read those terms before you share
+a merged map.
+
+**Referenced projects** (this tool reads their output; it does not include their code):
+
+| Project | Link | What this tool uses |
+|---|---|---|
+| PCAPdroid, by Emanuele Faranda ([@emanuele-f](https://github.com/emanuele-f)) | <https://github.com/emanuele-f/PCAPdroid> | Its connections CSV export (the column names come from its source). |
+| TrackerControl, led by Konrad Kollnig | <https://github.com/TrackerControl/tracker-control-android> | Its CSV export, through the alias table only. |
+| Exodus Privacy | <https://github.com/Exodus-Privacy/exodus> | A tracker list that the user downloads, merged at run time. |
 
 ### Prompts -- 6
 

@@ -1,8 +1,8 @@
 """
 server.py -- FastMCP entry point for agentic-management-tooling-mcp.
 
-63 always-on tools across four capability namespaces, +3 LinkedIn tools when
-intelligence/linkedin_analysis.py is present (66 registered), +8 more
+66 always-on tools across four capability namespaces, +3 LinkedIn tools when
+intelligence/linkedin_analysis.py is present (69 registered), +8 more
 declared behind unimplemented intelligence/ sub-modules (see below), and
 6 prompts (the adversarial assurance procedures):
   agentic/       Safety rails, API budget, session state, async ops,
@@ -102,6 +102,7 @@ from gig_mobility.gig_analysis import (
     gig_availability_heatmap, gig_network_anomaly_detect,
     gig_cuisine_normalize, gig_neighborhood_demand_pattern, gig_restaurant_time_analysis,
 )
+from gig_mobility.sdk_traffic  import sdk_traffic_report, sdk_traffic_markdown
 
 # ---------------------------------------------------------------------------
 # FastMCP server
@@ -697,6 +698,21 @@ def gig_neighborhood_demand_pattern_tool(records: list[dict]) -> dict:
 def gig_restaurant_time_analysis_tool(records: list[dict]) -> dict:
     """Busiest hours and days by cuisine type, decoupled from trip/delivery details."""
     return gig_restaurant_time_analysis(records)
+
+@mcp.tool()
+def sdk_traffic_report_tool(paths: list[str] = None, pcapdroid: str = None, netstats: str = None, packages: str = None,
+                            dns_log: str = None, byte_counters: str = None, extra_map: str = None, exodus: str = None,
+                            device: str = "phone", device_labels: dict = None, input_zone: str = None,
+                            local_zone: str = None, thresholds: dict = None, markdown: bool = False) -> dict:
+    """Upload per app x SDK x hour from PCAPdroid CSV, dumpsys netstats/package text, or a DNS log + byte counters:
+    sustained and trickle upload, background upload, shared-cloud share, no-hostname flows, cover-traffic notes. Counts only."""
+    rep = sdk_traffic_report(pcapdroid=pcapdroid, netstats=netstats, packages=packages, dns_log=dns_log,
+                             byte_counters=byte_counters, paths=paths, extra_map=extra_map, exodus=exodus,
+                             device=device, device_labels=device_labels, input_zone=input_zone,
+                             local_zone=local_zone, thresholds=thresholds)
+    if markdown:
+        rep["markdown"] = sdk_traffic_markdown(rep)
+    return rep
 
 
 # ── Prompts: Adversarial assurance procedures ────────────────────────────────

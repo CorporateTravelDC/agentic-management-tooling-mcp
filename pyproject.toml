@@ -24,5 +24,8 @@ include = ["agentic*", "tools*", "intelligence*", "gig_mobility*", "second_brain
 [tool.setuptools]
 py-modules = ["server", "config"]
 
+[tool.setuptools.package-data]
+gig_mobility = ["data/*.json"]
+
 [project.scripts]
 agentic-mcp = "server:main"
